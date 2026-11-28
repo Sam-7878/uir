@@ -83,8 +83,8 @@ test_len.py
 /projects/uir_security/evaluation/scie_v4_2/build_manuscripts.py
 
 # Manuscripts remain local; code and numerical evidence are public candidates.
-projects/*/paper/*
-archive/*/paper/*
+projects/*/papers/*
+archive/*/papers/*
 *.tex
 *.bib
 *.pdf
