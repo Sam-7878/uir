@@ -67,8 +67,10 @@ def test_relocated_evidence_bytes_are_unchanged(name):
         pytest.skip("Private local migration receipt not distributed with source-only checkout")
     records = json.loads(manifest.read_text())["files"]
     assert records  # no empty scan success
-    exception_file = manifest.parent / "work_reports_owner_exception.json"
-    restored = {row["old_path"]: row for row in json.loads(exception_file.read_text())["files"]} if exception_file.exists() else {}
+    # Owner-approved exact reverse moves: work_reports (Task 114) and later owner exceptions (e.g. Task 126 docs/architecture).
+    restored = {}
+    for exception_file in sorted(manifest.parent.glob("*_owner_exception.json")):
+        restored.update({row["old_path"]: row for row in json.loads(exception_file.read_text())["files"]})
     for row in records:
         old, new = ROOT / row["old_path"], ROOT / row["new_path"]
         if row["old_path"] in restored:

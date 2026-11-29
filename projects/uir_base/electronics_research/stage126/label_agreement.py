@@ -1,6 +1,6 @@
 """T166: AI cross-labelling agreement (Fleiss' kappa for k tools, pairwise Cohen's kappa) and the preregistered consensus rule.
 
-Inputs: frontend/LOCAL_LABELS_126.csv (local tool) and frontend/EXTERNAL_LABELS_<tool>.csv (filled external sheets).
+Inputs: frontend/LOCAL_LABELS_126.csv (local tool) and frontend/EXTERNAL_LABELS_<tool>.csv (filled external sheets;\n`merge <tool>` builds that file from the returned parts in frontend/external_returned/<tool>/).
 Consensus: majority of 3; a tie or any AMBIGUOUS -> stratum 'ambiguous'; DIFFERENT majority -> excluded (count reported).
 Labels are AI labels, not human annotations.
 """
@@ -62,5 +62,42 @@ def main():
     print(json.dumps(out, indent=1))
 
 
+def merge_returned(tool):
+    """Combine the CSV parts returned by one external tool (frontend/external_returned/<tool>/*.csv) into
+    frontend/EXTERNAL_LABELS_<tool>.csv after checking them against EXTERNAL_LABEL_SHEET_126.csv."""
+    sheet = {r["nl_id"]: r for r in csv.DictReader(open(TASK / "frontend/EXTERNAL_LABEL_SHEET_126.csv", encoding="utf-8-sig"))}
+    folder = TASK / "frontend/external_returned" / tool
+    rows, problems = {}, Counter()
+    for path in sorted(folder.glob("*.csv")):
+        for r in csv.DictReader(open(path, encoding="utf-8-sig")):
+            nl_id = (r.get("nl_id") or "").strip()
+            label = (r.get("label") or "").strip().upper()
+            if nl_id not in sheet:
+                problems["unknown_nl_id"] += 1
+            elif nl_id in rows:
+                problems["duplicate_nl_id"] += 1
+            elif (r.get("question") or "").strip() != sheet[nl_id]["question"].strip() or \
+                    (r.get("candidate_typed_query") or "").strip() != sheet[nl_id]["candidate_typed_query"].strip():
+                problems["changed_question_or_query"] += 1
+            elif label not in LABELS:
+                problems["invalid_or_empty_label"] += 1
+            else:
+                rows[nl_id] = {"nl_id": nl_id, "label": label, "alternative": (r.get("alternative") or "").strip()}
+    missing = [i for i in sheet if i not in rows]
+    out = TASK / f"frontend/EXTERNAL_LABELS_{tool}.csv"
+    with open(out, "w", encoding="utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=["nl_id", "label", "alternative"])
+        w.writeheader()
+        w.writerows(rows[i] for i in sheet if i in rows)
+    report = {"created_at_utc": utc(), "tool": tool, "parts": len(list(folder.glob("*.csv"))), "valid_rows": len(rows),
+              "sheet_rows": len(sheet), "missing": len(missing), "missing_first": missing[:20], "problems": dict(problems)}
+    write_json(TASK / f"frontend/EXTERNAL_LABELS_{tool}_MERGE.json", report)
+    print(json.dumps(report, indent=1))
+
+
 if __name__ == "__main__":
-    main()
+    import sys
+    if len(sys.argv) == 3 and sys.argv[1] == "merge":
+        merge_returned(sys.argv[2])
+    else:
+        main()
