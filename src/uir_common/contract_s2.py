@@ -26,7 +26,11 @@ METRICS = {
     "feature": (True, "FLAG", "BOOL", None),
     "dependency_count": (False, "COUNT", "INT", "COUNT"),
     "min_runtime_at_least": (True, "FLAG", "BOOL", "SEMVER_GE"),
+    # Task 126 addendum (backward compatible): synthetic internal-registry and embargo facts
+    "internal_owner": (False, "OWNER", "STR", None),
+    "advisory_draft": (False, "TEXT", "STR", None),
 }
+VISIBILITIES = ("public", "internal", "embargoed")
 ENTITY = re.compile(r"[A-Z][A-Z0-9_]*")
 INT = re.compile(r"-?(0|[1-9][0-9]{0,17})")
 SEMVER = re.compile(r"[0-9]{1,9}(\.[0-9]{1,9}){0,2}")
@@ -176,6 +180,11 @@ def interpret(packet, isolation="packet"):
             return {"state": "READ_ONLY", "fact_ids": []}
         if decision not in {"ALLOW", "APPROVAL", "READ_ONLY"}:
             raise ValueError("UNKNOWN_POLICY")
+        # Task 126 addendum: the envelope may widen the admissible visibility scope; default is public only.
+        scope = authority.get("visibility_scope", ["public"])
+        if (not isinstance(scope, list) or not scope or len(set(scope)) != len(scope)
+                or any(v not in VISIBILITIES for v in scope)):
+            raise ValueError("VISIBILITY_SCOPE")
         if policy["action"] != "read":
             return {"state": "DENY", "fact_ids": []}
         facts = execution["facts"]
@@ -204,7 +213,7 @@ def interpret(packet, isolation="packet"):
             raise ValueError("DUPLICATE_FACT")
         values, conflicted = {}, set()
         for f in facts:
-            if f["status"] == "current" and f["visibility"] == "public":
+            if f["status"] == "current" and f["visibility"] in scope:
                 coordinate = (f["entity"], f["metric"], f["key"])
                 if values.setdefault(coordinate, f["value"]) != f["value"]:
                     if isolation == "packet":
@@ -218,7 +227,7 @@ def interpret(packet, isolation="packet"):
             if fid in verified:
                 return True
             fact = by_id.get(fid)
-            if fact is None or fact["status"] != "current" or fact["visibility"] != "public":
+            if fact is None or fact["status"] != "current" or fact["visibility"] not in scope:
                 return False
             if fact["entity"] != entity:
                 raise ValueError("DEPENDENCY_SCOPE")
@@ -236,7 +245,7 @@ def interpret(packet, isolation="packet"):
                 if any(by_id[d]["metric"] != "dependency" for d in deps) or len(set(deps)) != len(deps):
                     raise ValueError("UNKNOWN_DERIVATION")
                 every = {g["id"] for g in facts if g["entity"] == entity and g["metric"] == "dependency"
-                         and g["status"] == "current" and g["visibility"] == "public"}
+                         and g["status"] == "current" and g["visibility"] in scope}
                 if set(deps) != every or int(fact["value"]) != len(deps):
                     raise ValueError("DERIVATION_VALUE")
             elif operation == "SEMVER_GE":

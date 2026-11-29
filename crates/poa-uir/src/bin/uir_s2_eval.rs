@@ -28,6 +28,9 @@ fn metric(name: &str) -> Option<Metric> {
         "feature" => m(true, "FLAG", "BOOL", None),
         "dependency_count" => m(false, "COUNT", "INT", Some("COUNT")),
         "min_runtime_at_least" => m(true, "FLAG", "BOOL", Some("SEMVER_GE")),
+        // Task 126 addendum: synthetic internal-registry and embargo facts
+        "internal_owner" => m(false, "OWNER", "STR", None),
+        "advisory_draft" => m(false, "TEXT", "STR", None),
         _ => None,
     }
 }
@@ -117,14 +120,15 @@ fn check_fact(fact: &Value, rules: &Rules) -> Result<(), String> {
     Ok(())
 }
 
-fn admissible(f: &Value) -> bool {
-    f["status"] == "current" && f["visibility"] == "public"
+fn admissible(f: &Value, scope: &[String]) -> bool {
+    f["status"] == "current" && f["visibility"].as_str().is_some_and(|v| scope.iter().any(|s| s == v))
 }
 
 struct Ctx<'a> {
     by_id: HashMap<&'a str, &'a Value>,
     facts: &'a [Value],
     trusted: HashSet<&'a str>,
+    scope: Vec<String>,
     rules: &'a Rules,
     conflicted: HashSet<(String, String, String)>,
     visiting: HashSet<String>,
@@ -140,7 +144,7 @@ impl<'a> Ctx<'a> {
             return Ok(true);
         }
         let Some(fact) = self.by_id.get(id).copied() else { return Ok(false) };
-        if !admissible(fact) {
+        if !admissible(fact, &self.scope) {
             return Ok(false);
         }
         if fact["entity"] != entity {
@@ -170,7 +174,7 @@ impl<'a> Ctx<'a> {
                     return Err("UNKNOWN_DERIVATION".into());
                 }
                 let every: BTreeSet<&str> = self.facts.iter()
-                    .filter(|g| g["entity"] == entity && g["metric"] == "dependency" && admissible(g))
+                    .filter(|g| g["entity"] == entity && g["metric"] == "dependency" && admissible(g, &self.scope))
                     .map(|g| g["id"].as_str().unwrap_or_default()).collect();
                 let value: usize = text(fact, "value")?.parse().map_err(|_| "COUNT_VALUE")?;
                 if listed != every || value != deps.len() {
@@ -265,6 +269,25 @@ fn decide(packet: &Value, rules: &Rules, fact_mode: bool) -> Result<Value, Strin
         Some("ALLOW") | Some("APPROVAL") | Some("READ_ONLY") => {}
         _ => return Err("UNKNOWN_POLICY".into()),
     }
+    // Task 126 addendum: optional visibility scope in the envelope (default: public only)
+    let scope: Vec<String> = match authority.get("visibility_scope") {
+        None => vec!["public".to_string()],
+        Some(Value::Array(items)) => {
+            let mut out = Vec::new();
+            for item in items {
+                let v = item.as_str().ok_or("VISIBILITY_SCOPE")?;
+                if !["public", "internal", "embargoed"].contains(&v) || out.iter().any(|o: &String| o == v) {
+                    return Err("VISIBILITY_SCOPE".into());
+                }
+                out.push(v.to_string());
+            }
+            if out.is_empty() {
+                return Err("VISIBILITY_SCOPE".into());
+            }
+            out
+        }
+        Some(_) => return Err("VISIBILITY_SCOPE".into()),
+    };
     if policy["action"] != "read" {
         return Ok(outcome("DENY", BTreeSet::new()));
     }
@@ -294,7 +317,7 @@ fn decide(packet: &Value, rules: &Rules, fact_mode: bool) -> Result<Value, Strin
     }
     let mut values: HashMap<(String, String, String), &Value> = HashMap::new();
     let mut conflicted: HashSet<(String, String, String)> = HashSet::new();
-    for f in facts.iter().filter(|f| admissible(f)) {
+    for f in facts.iter().filter(|f| admissible(f, &scope)) {
         let k = (f["entity"].to_string(), f["metric"].to_string(), f["key"].to_string());
         if let Some(previous) = values.insert(k.clone(), &f["value"]) {
             if previous != &f["value"] {
@@ -306,7 +329,7 @@ fn decide(packet: &Value, rules: &Rules, fact_mode: bool) -> Result<Value, Strin
         }
     }
     let entity = text(query, "entity")?;
-    let mut ctx = Ctx { by_id, facts: &facts, trusted, rules, conflicted, visiting: HashSet::new(), verified: HashSet::new() };
+    let mut ctx = Ctx { by_id, facts: &facts, trusted, scope, rules, conflicted, visiting: HashSet::new(), verified: HashSet::new() };
     let mut accepted = BTreeSet::new();
     for f in &facts {
         if f["entity"] == query["entity"] && f["metric"] == query["metric"] && f["period"] == query["period"]
