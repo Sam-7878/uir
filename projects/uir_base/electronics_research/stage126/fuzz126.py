@@ -104,6 +104,93 @@ def generate(n, seed):
     return cases, counts
 
 
+def _refresh(packet):
+    a = packet["artifact"]
+    ex = a["execution_contract"]
+    if isinstance(ex, dict) and {"evidence_version", "facts", "trusted_provenance"} <= set(ex):
+        packet["current_evidence_sha256"] = s2.evidence_digest({"version": ex["evidence_version"], "facts": ex["facts"],
+                                                                 "trusted_provenance": ex["trusted_provenance"]})
+    a["semantic_digest"] = s2.canonical_digest({k: a[k] for k in ("semantics", "policy_constraints", "execution_contract", "output_contract")})
+
+
+def _first_fact(packet, metric=None):
+    facts = [f for f in packet["artifact"]["execution_contract"]["facts"] if isinstance(f, dict) and (metric is None or f.get("metric") == metric)]
+    return facts[0] if facts else None
+
+
+def _set(packet, path, value):
+    target = packet
+    for k in path[:-1]:
+        target = target[k]
+    target[path[-1]] = value
+
+
+# Packet-level mutations added after the first cargo-mutants run (survivors were untested input classes; see MUTANT_TRIAGE_126.md).
+PACKET_MUTATIONS = [
+    ("gold_field", lambda p, r: p["artifact"]["metadata"].update({r.choice(["gold", "expected_answer", "x_gold", "gold_label"]): 1})),
+    ("gold_nested", lambda p, r: p["context"].update({"notes": [{"expected": 1}]})),
+    ("extra_section", lambda p, r: p["artifact"].update(extra={})),
+    ("missing_section", lambda p, r: p["artifact"].pop("metadata")),
+    ("schema_version", lambda p, r: _set(p, ["artifact", "execution_contract", "version"], "uir-query-contract-S1")),
+    ("output_contract", lambda p, r: _set(p, ["artifact", "output_contract", "partial"], False)),
+    ("allowed_operations", lambda p, r: _set(p, ["artifact", "policy_constraints", "allowed_operations"], ["read"])),
+    ("action", lambda p, r: _set(p, ["artifact", "policy_constraints", "action"], r.choice(["delete", "write"]))),
+    ("query_extra_key", lambda p, r: p["artifact"]["semantics"].update(extra=None)),
+    ("query_period", lambda p, r: _set(p, ["artifact", "semantics", "period"], "2024")),
+    ("query_key_unsafe", lambda p, r: _set(p, ["artifact", "semantics", "key"], "a|b")),
+    ("predicate_shape", lambda p, r: _set(p, ["artifact", "semantics", "predicate"], r.choice([{"op": "EQ_BOOL", "field": "active"},
+                                         {"op": "NE", "field": "active", "value": True}, {"op": "EQ_BOOL", "field": "active", "value": "yes"},
+                                         {"op": "EQ_BOOL", "field": 3, "value": True}]))),
+    ("predicate_missing_context", lambda p, r: (_set(p, ["artifact", "semantics", "predicate"], {"op": "EQ_BOOL", "field": "approved", "value": True}),
+                                                p["context"].pop("approved", None))),
+    ("predicate_ok", lambda p, r: (_set(p, ["artifact", "semantics", "predicate"], {"op": "EQ_BOOL", "field": "active", "value": True}),
+                                   p["context"].update(active=r.choice([True, False])))),
+]
+POST_DIGEST = [  # applied after the digests are refreshed
+    ("stale_evidence", lambda p, r: p.update(current_evidence_version="stale")),
+    ("policy_version", lambda p, r: p.update(authority=dict(p["authority"], version="pol-2"))),
+    ("both_versions", lambda p, r: (p.update(current_evidence_version="stale"), p.update(authority=dict(p["authority"], version="pol-2")))),
+    ("evidence_root", lambda p, r: p.update(current_evidence_sha256="0" * 64)),
+]
+FACT_MUTATIONS = [
+    ("op_mismatch", lambda f, r: [g.update(operation="SEMVER_GE") for g in f if g.get("operation") == "COUNT"][:1]),
+    ("semver_bad", lambda f, r: [g.update(value=r.choice(["1.2.3.4", "1..2", "v1.2", "1.2.x"])) for g in f if g.get("value_type") == "SEMVER"][:1]),
+    ("provenance_unsafe", lambda f, r: f and r.choice(f).update(provenance="p|x")),
+    ("id_unsafe", lambda f, r: f and r.choice(f).update(id="id\nx")),
+    ("count_duplicate_dep", lambda f, r: [g.update(dependencies=g["dependencies"] + g["dependencies"][:1], value=str(len(g["dependencies"]) + 1))
+                                          for g in f if g.get("operation") == "COUNT" and g.get("dependencies")][:1]),
+    ("count_nondep", lambda f, r: [g.update(dependencies=g["dependencies"][:-1] + [next(h["id"] for h in f if h.get("metric") == "license" and h["entity"] == g["entity"])])
+                                   for g in f if g.get("operation") == "COUNT" and g.get("dependencies")
+                                   and any(h.get("metric") == "license" and h["entity"] == g["entity"] for h in f)][:1]),
+    ("semver_ge_twodeps", lambda f, r: [g.update(dependencies=g["dependencies"] * 2) for g in f if g.get("operation") == "SEMVER_GE"][:1]),
+    ("semver_ge_wrongdep", lambda f, r: [g.update(dependencies=[next(h["id"] for h in f if h.get("metric") == "license" and h["entity"] == g["entity"])])
+                                         for g in f if g.get("operation") == "SEMVER_GE" and any(h.get("metric") == "license" and h["entity"] == g["entity"] for h in f)][:1]),
+    ("plain_with_deps", lambda f, r: [g.update(dependencies=[h["id"] for h in f if h is not g and h["entity"] == g["entity"]][:1])
+                                      for g in f if g.get("metric") == "license"][:1]),
+]
+
+
+def gap_case(rng, i):
+    """A case aimed at the input classes the first mutation run did not exercise."""
+    c = make_case(rng, i, "FULL_VERIFIED_ANSWER" if rng.random() < 0.5 else None)
+    p = c["packet"]
+    kind = rng.random()
+    if kind < 0.45:
+        name, m = rng.choice(PACKET_MUTATIONS)
+        m(p, rng)
+        _refresh(p)
+    elif kind < 0.65:
+        name, m = rng.choice(POST_DIGEST)
+        m(p, rng)
+    else:
+        name, m = rng.choice(FACT_MUTATIONS)
+        m(p["artifact"]["execution_contract"]["facts"], rng)
+        _refresh(p)
+    c["mutation"] = "gap:" + name
+    c["expected"] = oracle(c)
+    return c
+
+
 def run(args):
     cases, counts = generate(args.n, args.seed)
     agree, invariant_ok, disagreements = 0, 0, []
@@ -130,7 +217,13 @@ def run(args):
 
 def corpus(args):
     cases, counts = generate(args.n, args.seed)
-    path = TASK / "formal/S2_MUTATION_CORPUS_126.jsonl"
+    name = "S2_MUTATION_CORPUS_126.jsonl"
+    if args.gap:
+        rng = random.Random(args.seed + 1)
+        cases += [gap_case(rng, len(cases) + i) for i in range(args.gap)]
+        counts = Counter(c["expected"]["state"] for c in cases)
+        name = "S2_MUTATION_CORPUS_126_STRENGTHENED.jsonl"
+    path = TASK / "formal" / name
     with path.open("w") as out:
         for c in cases:
             out.write(json.dumps({"input": {k: c[k] for k in ("case_id", "packet", "proposed_ids", "lines", "isolation")}, "expected": c["expected"]}) + "\n")
@@ -142,6 +235,7 @@ def main():
     parser.add_argument("what", choices=("run", "corpus"))
     parser.add_argument("--n", type=int, default=100_000)
     parser.add_argument("--seed", type=int, default=1260)
+    parser.add_argument("--gap", type=int, default=0, help="add cases aimed at untested input classes (strengthened corpus)")
     args = parser.parse_args()
     (TASK / "formal").mkdir(parents=True, exist_ok=True)
     (run if args.what == "run" else corpus)(args)

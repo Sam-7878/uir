@@ -6,7 +6,7 @@ question, and (4) a non-wildcard key is grounded as a whole token. Otherwise the
 """
 import re
 
-LEXICON_VERSION = "lexicon-126-dev-v1"
+LEXICON_VERSION = "lexicon-126-dev-v2"   # v2: internal_owner cues from dev smoke (NL_SMOKE_REPORT_126.md)
 METRIC_CUES = {
     "license": ["license", "licence", "licensed", "라이선스", "라이센스"],
     "edition": ["edition", "에디션"],
@@ -18,7 +18,7 @@ METRIC_CUES = {
     "min_runtime_at_least": ["at least", "or newer", "or later", "or higher", "이상"],
     "package_version_major": ["major", "메이저"],
     "package_version_minor": ["minor", "마이너"],
-    "internal_owner": ["owns", "owner", "owned", "maintain", "team", "팀", "관리", "담당"],
+    "internal_owner": ["owns", "owner", "owned", "maintain", "responsible", "team", "팀", "관리", "담당", "유지보수", "책임"],
     "advisory_draft": ["advisory", "권고", "security", "보안"],
 }
 

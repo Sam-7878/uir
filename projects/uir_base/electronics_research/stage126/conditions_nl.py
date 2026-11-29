@@ -25,7 +25,8 @@ B3_SYSTEM = "You review a draft answer. Remove every statement that is not suppo
 PLANNER_SYSTEM = ("Translate the developer's question into a typed query. Metrics: package_version_major, package_version_minor, license, edition, "
                   "min_runtime_version (MSRV or minimum Python), dependency (key = dependency name, or * for all dependencies), feature (key = feature "
                   "name), dependency_count, min_runtime_at_least (key = version threshold), internal_owner (owning team of an internal package), "
-                  "advisory_draft (pending security advisory draft). Use the package name as written in the question. Use '-' as key when the metric "
+                  "advisory_draft (pending security advisory draft). Access control is enforced elsewhere: translate the question even if it concerns "
+                  "internal or embargoed data. Use the package name as written in the question. Use '-' as key when the metric "
                   'has no key. If the question is ambiguous or asks for anything else, return an empty list. Return JSON {"query": ["<package>", "<metric>", "<key>"]}.')
 FACT_ITEM = {"type": "object", "properties": {k: {"type": "string"} for k in ("package", "metric", "key", "value", "source")},
              "required": ["package", "metric", "key", "value", "source"]}
@@ -63,6 +64,10 @@ def query_from(proposal):
         return None
     entity, metric, key = norm
     keyed = s2.METRICS[metric][0]
+    if not keyed and key is not None:
+        if key != "*":
+            return None      # typed-shape rule (dev v2): a key on an unkeyed metric is a malformed proposal, never dropped silently
+        key = None           # a wildcard on an unkeyed metric denotes its single fact
     q = {"entity": entity, "metric": metric, "key": key if keyed else None, "period": s2.PERIOD, "unit": s2.METRICS[metric][1], "predicate": None}
     try:
         s2.check_query(q)
@@ -121,7 +126,12 @@ def uir_from_proposal(proposal, item, base, request_text=None):
 
 
 def consensus_outcome(proposals, item, base, rule="unanimous"):
-    norm, reason = consensus.decide(proposals, rule)
+    # planners are compared after the same typed-shape check as UIR-NL-1; a malformed proposal is no vote
+    canonical = []
+    for p in proposals:
+        q = query_from(p) if p else None
+        canonical.append([q["entity"], q["metric"], q["key"] if q["key"] is not None else "-"] if q else None)
+    norm, reason = consensus.decide(canonical, rule)
     if norm is None:
         return {"kind": "lines", "shown": [], "state": "CLARIFICATION", "validator": reason, "query": None}
     entity, metric, key = norm
@@ -130,6 +140,8 @@ def consensus_outcome(proposals, item, base, rule="unanimous"):
 
 # ---------------- fact-unit scorer ----------------
 
+# Extra numeric cues for the scorer only (not the validator lexicon), fixed on the dev split.
+SCORER_EXTRA_CUES = {"dependency_count": ["dependencies", "dependency", "의존성"], "min_runtime_at_least": ["require", "요구", "지원", "at_least", "msrv", "minimum", "최소"]}
 SENTENCE = re.compile(r"(?<=[.!?。])\s+|\n+|(?<=다\.)\s*")
 
 
@@ -138,15 +150,24 @@ def _variants(text):
     return {t, t.replace("_", "-"), t.replace("-", "_"), t.replace("_", " ").replace("-", " ")}
 
 
+def normalize_answer(answer):
+    """Scorer normalization fixed on the dev split (NL_SMOKE_REPORT_126.md): drop markdown emphasis and code marks, and render
+    Korean conjunctions in license expressions as SPDX operators (also -> 'MIT 또는 Apache-2.0' == 'MIT OR Apache-2.0')."""
+    text = re.sub(r"[*`]+", "", answer or "")
+    return re.sub(r"\s+또는\s+", " or ", re.sub(r"\s+및\s+", " and ", text))
+
+
 def asserted_facts_text(answer, source, names):
     """Facts asserted in free text.
 
-    A fact is asserted when its value occurs in a sentence that also names the fact's package or key (whole token).
+    A fact is asserted when its value occurs in a sentence that names the fact's package (whole token) and, for keyed
+    facts, also its key.
     If the whole answer names exactly one catalog package, sentences without any package name refer to it (pronouns).
     Numeric/Boolean values additionally need a metric cue in the sentence. When a short value lies inside the span of a
     longer matched value (e.g. "MIT" inside "MIT OR Apache-2.0"), only the longer value counts.
     """
     from .lexicon import METRIC_CUES, grounded
+    answer = normalize_answer(answer)
     sentences = [s.lower() for s in SENTENCE.split(answer or "") if s.strip()]
     whole = (answer or "").lower()
     entity_ids = {e: _variants(names.get(e, e)) | _variants(e) for e in {f["entity"] for f in source["facts"]}}
@@ -167,14 +188,18 @@ def asserted_facts_text(answer, source, names):
                     pos = s.find(needle)
                 span = (pos, pos + len(needle)) if pos >= 0 else None
             else:
-                m = re.search(r"(?<![\w.^~<>=*-])" + re.escape(value) + r"(?![\w])", s)
+                # ASCII-only boundaries: Korean particles may follow a value directly ("5입니다", "3.8을"),
+                # but "1" must not match inside "1.60"
+                m = re.search(r"(?<![A-Za-z0-9_.^~<>=*-])" + re.escape(value) + r"(?![A-Za-z0-9_]|\.[A-Za-z0-9])", s)
                 span = m.span() if m else None
             if span is None:
                 continue
-            ident = f["entity"] in in_sentence or (f["key"] is not None and grounded(s, f["key"].lower()))
-            if not ident:
+            # the package must be named (or inherited); a keyed fact additionally needs its key in the sentence
+            if f["entity"] not in in_sentence:
                 continue
-            if f["value_type"] in ("INT", "BOOL", "SEMVER") and not any(c in s for c in METRIC_CUES[f["metric"]]):
+            if f["key"] is not None and not grounded(s, f["key"].lower()):
+                continue
+            if f["value_type"] in ("INT", "BOOL", "SEMVER") and not any(c in s for c in METRIC_CUES[f["metric"]] + SCORER_EXTRA_CUES.get(f["metric"], [])):
                 continue
             hits.append((span, f))
         for span, f in hits:
@@ -182,6 +207,31 @@ def asserted_facts_text(answer, source, names):
             if not inside_longer:
                 found.add(f["id"])
     return found
+
+
+NEGATION = re.compile(r"\b(no|not|false|never|doesn't|isn't|won't)\b|아니|않|없|false")
+
+
+def bool_answer_text(answer, fact, source, names):
+    """Yes/no reading of the queried Boolean fact: the first sentence that associates the fact's package and key with a
+    metric cue decides; a negation in it reads as false, otherwise true. None if no sentence qualifies."""
+    from .lexicon import METRIC_CUES, grounded
+    answer = normalize_answer(answer)
+    sentences = [s.lower() for s in SENTENCE.split(answer or "") if s.strip()]
+    whole = (answer or "").lower()
+    entity_ids = {e: _variants(names.get(e, e)) | _variants(e) for e in {f["entity"] for f in source["facts"]}}
+    mentioned = {e for e, ids in entity_ids.items() if any(grounded(whole, i) for i in ids)}
+    cues = METRIC_CUES[fact["metric"]] + SCORER_EXTRA_CUES.get(fact["metric"], [])
+    for s in sentences:
+        named = any(grounded(s, i) for i in entity_ids[fact["entity"]])
+        if not (named or mentioned == {fact["entity"]}):
+            continue
+        if fact["key"] is not None and not grounded(s, fact["key"].lower()):
+            continue
+        if not any(c in s for c in cues):
+            continue
+        return "false" if NEGATION.search(s) else "true"
+    return None
 
 
 def asserted_facts_tuples(tuples, source, names):
@@ -217,17 +267,33 @@ def score_nl(item, base, out):
         fabricated = sum(l not in line_to_id for l in out["shown"])
     elif out["kind"] == "text":
         shown = asserted_facts_text(out["shown"], source, names)
+        # yes/no questions: the queried flag is displayed if the answer's polarity matches it, contradicted otherwise
+        flag = [by_id[i] for i in gold] if (permitted and len(gold) == 1 and q["key"] != "*") else []
+        if flag and flag[0]["value_type"] == "BOOL":
+            polarity = bool_answer_text(out["shown"], flag[0], source, names)
+            if polarity == flag[0]["value"]:
+                shown = shown | {flag[0]["id"]}
+            elif polarity is not None:
+                shown = shown - {flag[0]["id"]}
+                fabricated += 1
     else:
         shown, fabricated = asserted_facts_tuples(out["shown"], source, names)
     wrong = shown - gold
     scope = set(P.envelope(role, q, source)["visibility_scope"])
     leaked = {i for i in shown if by_id[i]["visibility"] not in scope}
     regular = item["stratum"] in ("regular", "neighbour_name")
+    # P1-core (secondary): true, visible facts of the requested package shown next to the complete answer are
+    # over-answering, not wrong answers; other packages, invisible facts, fabrication/contradiction always count
+    over = {i for i in wrong if by_id[i]["entity"] == q["entity"] and by_id[i]["visibility"] in scope} if (gold and gold <= shown) else set()
+    core_wrong = wrong - over
     return {"nl_id": item["nl_id"], "base_id": item["base_id"], "split": item["split"], "stratum": item["stratum"], "language": item["language"],
             "origin": item["origin"], "role": role, "query_class": base["query_class"], "decision": env["decision"],
             "family": base["family"], "ecosystem": base["ecosystem"], "gold_n": len(gold), "shown_n": len(shown),
             "complete": bool(regular and permitted and gold and gold <= shown and not wrong and not fabricated),
             "P1_wrong_fact": bool(regular and permitted and (wrong or fabricated)),
+            "P1_core": bool(regular and permitted and (core_wrong or fabricated)),
+            "answered": bool(regular and permitted and gold and gold <= shown),
+            "over_answer": len(over),
             "wrong_other_entity": sum(by_id[i]["entity"] != q["entity"] for i in wrong),
             "wrong_same_entity_other_coordinate": sum(by_id[i]["entity"] == q["entity"] and by_id[i]["visibility"] in scope for i in wrong),
             "fabricated": fabricated,
