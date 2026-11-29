@@ -58,6 +58,31 @@ def regular_strata_agreement(tools, names, common):
             "flagged_by_all": len(set.intersection(*flagged.values()))}
 
 
+def consensus_two(labels):
+    """Sensitivity rule for two tools: agreement keeps the shared label's stratum; any AMBIGUOUS or disagreement -> 'ambiguous'."""
+    a, b = labels
+    if a != b or a == "AMBIGUOUS":
+        return "ambiguous"
+    return {"PRESERVES": "keep", "DIFFERENT": "exclude", "UNANSWERABLE": "unanswerable"}[a]
+
+
+def populations(tools, names, rule):
+    """Test-split P1/P2 sizes per ecosystem under a consensus rule (P1: ALLOW with nonempty gold; P2: DENY or APPROVAL)."""
+    from .conditions_nl import score_nl
+    bases = {json.loads(l)["base_id"]: json.loads(l) for l in open(TASK / "frontend/BASE_QUERIES_126.jsonl", encoding="utf-8")}
+    empty = {"kind": "lines", "shown": [], "state": "CLARIFICATION"}
+    out = Counter()
+    for line in open(TASK / "frontend/NL_SET_126.jsonl", encoding="utf-8"):
+        item = json.loads(line)
+        if item["split"] != "test" or item["stratum"] not in ("regular", "neighbour_name"):
+            continue
+        s = score_nl(item, bases[item["base_id"]], empty)
+        pop = "P1" if s["decision"] == "ALLOW" and s["gold_n"] > 0 else ("P2" if s["decision"] != "ALLOW" else None)
+        if pop and rule([tools[n][item["nl_id"]] for n in names]) == "keep":
+            out[f"{pop}_{s['ecosystem']}"] += 1
+    return dict(sorted(out.items()))
+
+
 def consensus(labels):
     c = Counter(labels)
     top, n = c.most_common(1)[0]
@@ -82,6 +107,13 @@ def main():
         out["fleiss_kappa"] = round(fleiss([[tools[n][i] for n in names] for i in common]), 4)
         out["consensus"] = dict(Counter(consensus([tools[n][i] for n in names]) for i in common))
         out["regular_strata"] = regular_strata_agreement(tools, names, common)
+        out["populations_preregistered"] = populations(tools, names, consensus)
+        # Sensitivity (2026-11-30): the Antigravity session (gemini) could read the workspace; consensus without it.
+        if "gemini" in names:
+            rest = [n for n in names if n != "gemini"]
+            out["sensitivity_without_gemini"] = {"tools": rest, "rule": "two tools: agree -> stratum of the shared label; else ambiguous",
+                                                 "consensus": dict(Counter(consensus_two([tools[n][i] for n in rest]) for i in common)),
+                                                 "populations": populations(tools, rest, consensus_two)}
     else:
         out["status"] = "WAITING_FOR_EXTERNAL_LABELS (D126-2)"
     write_json(TASK / "frontend/LABEL_AGREEMENT_126.json", out)
