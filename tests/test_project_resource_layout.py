@@ -12,7 +12,7 @@ ROOT = repo_root()
 @pytest.mark.parametrize("project", sorted(PROJECTS))
 def test_all_projects_have_the_same_resource_portal(project):
     root = project_root(project)
-    assert all((root / part).is_dir() for part in ("docs", "resources", "results", "evaluation", "scripts", "paper"))
+    assert all((root / part).is_dir() for part in ("docs", "resources", "results", "evaluation", "scripts", "papers"))
     assert not root.is_symlink()
 
 
@@ -43,6 +43,8 @@ def test_unknown_project_denied():
     ("archive/uir_base/results/uir_phase3b/x.jsonl", "archive/uir_base/results/uir_phase3b/x.jsonl"),
     ("projects/uir_base/results/uir_phase3b/x.jsonl", "archive/uir_base/results/uir_phase3b/x.jsonl"),
     ("docs/papers/_47_UIR/a.tex", "projects/uir_base/paper/_47_UIR/a.tex"),
+    ("docs/papers/_47_1_UIR_ZTA/a.tex", "projects/uir_security/papers/_47_1_UIR_ZTA/a.tex"),
+    ("docs/papers/_47_2_UIR_Law/a.tex", "projects/uir_law/papers/_47_2_UIR_Law/a.tex"),
     ("docs/formal/uir_base/UIR_SPEC.md", "projects/uir_base/docs/formal/UIR_SPEC.md"),
 ])
 def test_recorded_paths_translate_without_aliases(old, new):

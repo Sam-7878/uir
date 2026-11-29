@@ -76,10 +76,12 @@ def relocated_relative(relative: str) -> Path:
             return Path("archive", project, "results", *parts[3:])
         else:
             return Path("projects", project, "results", *parts[3:])
+    # Project manuscript folders are `papers/` (commit 5c89ab2). `_47_UIR` has no copy under
+    # projects/uir_base/papers/ in this checkout (Task 126 T163), so its recorded target is left unchanged.
     paper_map = {"_47_UIR": ("uir_base", "paper/_47_UIR"),
                  "_47_UIR_revision_next": ("uir_base", "results/110_mdpi_rev/manuscript_private/revision_next"),
-                 "_47_1_UIR_ZTA": ("uir_security", "paper/_47_1_UIR_ZTA"),
-                 "_47_2_UIR_Law": ("uir_law", "paper/_47_2_UIR_Law")}
+                 "_47_1_UIR_ZTA": ("uir_security", "papers/_47_1_UIR_ZTA"),
+                 "_47_2_UIR_Law": ("uir_law", "papers/_47_2_UIR_Law")}
     if len(parts) >= 3 and parts[:2] == ("docs", "papers") and parts[2] in paper_map:
         project, suffix = paper_map[parts[2]]
         return Path("projects", project, suffix, *parts[3:])

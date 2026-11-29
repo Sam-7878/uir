@@ -11,7 +11,7 @@ projects/<uir_base|uir_security|uir_law>/
   docs/                    project-wide architecture/specifications
   resources/               reusable inputs/assets across milestones
   evaluation/, scripts/    reusable project implementation and runners
-  paper/                   local/private manuscript workspace
+  papers/                  local/private manuscript workspace
   results/<task_id>/
     data/                  task-specific data/results
     reports/               task reports
@@ -33,7 +33,7 @@ Existing frozen layouts, including T-stage `run_<UTC>`, keep their internal stru
 
 `docs/work_reports` bundles were restored in place following the owner's clarification;
 their bytes are preserved, with a separate reversal receipt. Project papers feature a public
-landing page at `paper/README.md`, while drafts are under `paper/current/` or task-local
+landing page at `papers/README.md`, while drafts are under `papers/current/` or task-local
 `manuscript_private`. Historical developmental results reside in `archive/<project>/results/`.
 Project-specific docs moved to project `docs/`.
 The private task `114_project_layout_2026_10_21` holds old/new paths and SHA-256s.
@@ -74,7 +74,7 @@ uir/
       scripts/             project orchestration and experiment entry points
       results/             current evidence and project result entry points
       reports/             project reporting entry points
-      paper/
+      papers/
         README.md          public paper landing page
         current/           private manuscript workspace; excluded from public Git
       reproduce.sh         project verification/table/test entry point
