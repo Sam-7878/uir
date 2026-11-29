@@ -33,6 +33,31 @@ def fleiss(rows):
     return (p_bar - pe) / (1 - pe) if pe < 1 else 1.0
 
 
+def gwet_ac1(rows):
+    """Gwet's AC1 for k raters (robust to extreme prevalence, where kappa collapses)."""
+    n, k, q = len(rows), len(rows[0]), len(LABELS)
+    pa = sum(sum(c * (c - 1) for c in Counter(r).values()) / (k * (k - 1)) for r in rows) / n
+    pi = {l: sum(r.count(l) for r in rows) / (n * k) for l in LABELS}
+    pe = sum(p * (1 - p) for p in pi.values()) / (q - 1)
+    return (pa - pe) / (1 - pe)
+
+
+def regular_strata_agreement(tools, names, common):
+    """Agreement on the regular strata (regular, neighbour_name), where almost every label is PRESERVES."""
+    strata = {}
+    for line in open(TASK / "frontend/NL_SET_126.jsonl", encoding="utf-8"):
+        r = json.loads(line)
+        strata[r["nl_id"]] = r["stratum"]
+    reg = [i for i in common if strata.get(i) in ("regular", "neighbour_name")]
+    rows = [[tools[n][i] for n in names] for i in reg]
+    flagged = {n: {i for i in reg if tools[n][i] != "PRESERVES"} for n in names}
+    return {"items": len(reg), "all_agree": sum(len(set(r)) == 1 for r in rows),
+            "fleiss_kappa": round(fleiss(rows), 4), "gwet_ac1": round(gwet_ac1(rows), 4),
+            "non_preserves_by_tool": {n: dict(Counter(tools[n][i] for i in flagged[n])) for n in names},
+            "flag_overlap_pairwise": {f"{a}|{b}": len(flagged[a] & flagged[b]) for a, b in itertools.combinations(names, 2)},
+            "flagged_by_all": len(set.intersection(*flagged.values()))}
+
+
 def consensus(labels):
     c = Counter(labels)
     top, n = c.most_common(1)[0]
@@ -56,6 +81,7 @@ def main():
     if len(names) >= 3 and common:
         out["fleiss_kappa"] = round(fleiss([[tools[n][i] for n in names] for i in common]), 4)
         out["consensus"] = dict(Counter(consensus([tools[n][i] for n in names]) for i in common))
+        out["regular_strata"] = regular_strata_agreement(tools, names, common)
     else:
         out["status"] = "WAITING_FOR_EXTERNAL_LABELS (D126-2)"
     write_json(TASK / "frontend/LABEL_AGREEMENT_126.json", out)
