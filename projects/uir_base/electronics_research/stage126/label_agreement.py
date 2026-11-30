@@ -108,7 +108,19 @@ def main():
         out["consensus"] = dict(Counter(consensus([tools[n][i] for n in names]) for i in common))
         out["regular_strata"] = regular_strata_agreement(tools, names, common)
         out["populations_preregistered"] = populations(tools, names, consensus)
-        # Sensitivity (2026-11-30): the Antigravity session (gemini) could read the workspace; consensus without it.
+        # Superseded passes (e.g. the Antigravity run that could read the workspace, AM126-5): agreement with the current tools
+        # and the populations if that pass replaced the current pass of the same provider.
+        for path in sorted(glob.glob(str(TASK / "frontend/superseded/EXTERNAL_LABELS_*_attempt*.csv"))):
+            name = path.rsplit("EXTERNAL_LABELS_", 1)[1][:-4]
+            old = {r["nl_id"]: (r.get("label") or "").strip().upper() for r in csv.DictReader(open(path, encoding="utf-8-sig"))}
+            ids = [i for i in common if old.get(i) in LABELS]
+            entry = {"items": len(ids), "label_distribution": dict(Counter(old[i] for i in ids)),
+                     "cohen_with_current": {n: round(cohen([old[i] for i in ids], [tools[n][i] for i in ids]), 4) for n in names}}
+            if "gemini" in names and len(ids) == len(common):
+                swapped = {**tools, "gemini": old}
+                entry["populations_if_used_instead_of_gemini"] = populations(swapped, names, consensus)
+                entry["consensus_if_used_instead_of_gemini"] = dict(Counter(consensus([swapped[n][i] for n in names]) for i in common))
+            out.setdefault("superseded_passes", {})[name] = entry
         if "gemini" in names:
             rest = [n for n in names if n != "gemini"]
             out["sensitivity_without_gemini"] = {"tools": rest, "rule": "two tools: agree -> stratum of the shared label; else ambiguous",
