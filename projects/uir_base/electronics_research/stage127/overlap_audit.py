@@ -10,6 +10,7 @@ uir_security files are only read.
 Usage: python -m ...stage127.overlap_audit --base papers/shared_science_127 --out editorial/OVERLAP_AUDIT_127.md
 """
 import argparse
+import json
 import re
 from collections import defaultdict
 from pathlib import Path
@@ -17,10 +18,25 @@ from pathlib import Path
 from .common127 import ROOT, TASK, utc, write_json
 
 SECURITY = ROOT / "projects/uir_security"
-TARGETS = {
-    "_47.1_UIR_ZTA (V3.2 draft)": [SECURITY / "papers/_47_1_UIR_ZTA/_47.1_UIR_ZTA.tex", SECURITY / "papers/_47_1_UIR_ZTA/v3_2_evidence.tex"],
-    "HETE V4.4 (latest local)": [SECURITY / "results/hete_electronics_v4_4_2026_11_08/paper/journal/manuscript_v44.tex",
-                                 SECURITY / "results/hete_electronics_v4_4_2026_11_08/paper/journal/v44_results.tex"],
+RELOCATION = SECURITY / "papers/PAPER_RELOCATION_MANIFEST.json"
+
+
+def recorded(path):
+    """Explicit recorded-path translation (AGENTS.md): an old results/ path is mapped through the uir_security relocation manifest."""
+    rel = str(path.relative_to(ROOT))
+    if RELOCATION.exists():
+        for row in json.loads(RELOCATION.read_text())["files"]:
+            if row["old_path"] == rel:
+                return ROOT / row["new_path"]
+    return path
+
+
+TARGETS = {   # name -> files; a missing file is reported as missing, never replaced silently
+    "_47.1_UIR_ZTA (original workspace, papers/_47_1_UIR_ZTA)": [SECURITY / "papers/_47_1_UIR_ZTA/_47.1_UIR_ZTA.tex", SECURITY / "papers/_47_1_UIR_ZTA/v3_2_evidence.tex"],
+    "_47.1_UIR_ZTA (V3.2 final package copy)": [SECURITY / "papers/v3_2_final_package/_47.1_UIR_ZTA.tex", SECURITY / "papers/v3_2_final_package/v3_2_evidence.tex"],
+    "_47.1_UIR_ZTA (V3.2 llm_security copy)": [SECURITY / "papers/v3_2_llm_security/_47.1_UIR_ZTA.tex", SECURITY / "papers/v3_2_llm_security/v3_2_evidence.tex"],
+    "HETE V4.4 (latest local)": [recorded(SECURITY / "results/hete_electronics_v4_4_2026_11_08/paper/journal/manuscript_v44.tex"),
+                                 recorded(SECURITY / "results/hete_electronics_v4_4_2026_11_08/paper/journal/v44_results.tex")],
 }
 DROP_ARG = r"(?:cite[pt]?|citep|citet|ref|eqref|label|url|href|includegraphics|input|bibliography|bibliographystyle|autoref|cref|Cref)"
 JACCARD_LIST = 0.35
