@@ -164,8 +164,8 @@ def rq3(data):
     for e, name in ECOS:
         if e in ecos:
             core = data[e][0]["secondary_P1_core"]
-            phr.append(f"on {name}, " + ", ".join(f"{core[f'{m}|B1-NL']['phrase_AM127_2']} for {l} ({core[f'{m}|B1-NL']['baseline']['k']} vs.\\ 0, "
-                                                   f"{p_fmt(core[f'{m}|B1-NL']['mcnemar_exact_p'])})" for m, l in MODELS))
+            phr.append(f"On {name}, P1-core against B1-NL shows " + "; ".join(f"{core[f'{m}|B1-NL']['phrase_AM127_2']} for {l} ({core[f'{m}|B1-NL']['baseline']['k']} vs.\\ 0, "
+                                                   f"{p_fmt(core[f'{m}|B1-NL']['mcnemar_exact_p'])})" for m, l in MODELS) + ".")
     over = "; ".join(f"{name}: " + ", ".join(f"{b(e, 'B1-NL', m)['over_answer_only']} of {b(e, 'B1-NL', m)['P1_NL']['k']}" for m, _ in MODELS) for e, name in ECOS if e in ecos)
     def rv(e, m, cls):
         return review.get(f"{e}|B1-NL|{m}|{cls}", 0)
@@ -174,7 +174,7 @@ def rq3(data):
     lines += ["\\paragraph{Wrong facts.} No UIR path showed a fact outside the reference answer except by over-answering after a widened key "
               "(UIR-NL-C P1-core: " + ", ".join(f"{name} {data[e][1][('UIR-NL-C', 'consensus')]['P1_core']['k']}" for e, name in ECOS if e in ecos) + "). "
               f"Most P1-NL events of the free-text baseline were over-answering (4B, 14B, 27B; {over}). We apply the wording rule fixed before the run. "
-              "Against B1-NL, P1-core shows " + "; ".join(phr) + ". "
+              + " ".join(phr) + " "
               "The reductions are small in absolute terms (about 1--2\\% of permitted requests), and they do not replicate in the same way across ecosystems. "
               "A post hoc reading of the free-text P1-core events shows why (B1-NL, 4B, 14B, 27B; " + comp + "). "
               "The smaller models stated facts of a neighbouring package. The 27B model hardly did; most of its events came from yes/no requests such as "
@@ -194,9 +194,9 @@ def rq3(data):
               "; ".join(f"{name} {sv(e, 'B2-NL', 'ministral-14b', 'lenient (post hoc)', 'P1_core')} and {sv(e, 'B2-NL', 'qwen3.8-27b', 'lenient (post hoc)', 'P1_core')} "
                         f"(from {sv(e, 'B2-NL', 'ministral-14b', 'frozen (primary)', 'P1_core')} and {sv(e, 'B2-NL', 'qwen3.8-27b', 'frozen (primary)', 'P1_core')})"
                         for e, name in ECOS if e in ecos) +
-              ", and the 4B model's structured answers then show " +
-              "; ".join(f"{name} {sv(e, 'B2-NL', 'qwen3-4b', 'lenient (post hoc)', 'P2_NL')}" for e, name in ECOS if e in ecos) +
-              " disclosures instead of none. Our integrity conclusions therefore rest on the free-text baselines and the permission filter.", ""]
+              ". The 4B model's structured answers then show disclosures that the frozen scorer missed (" +
+              ", ".join(f"{sv(e, 'B2-NL', 'qwen3-4b', 'lenient (post hoc)', 'P2_NL')} on {name}" for e, name in ECOS if e in ecos) +
+              ", instead of none). Our integrity conclusions therefore rest on the free-text baselines and the permission filter.", ""]
     if "cargo" in ecos:
         s, tab = data["cargo"]
         b5t = s["b5_AM127_1"]
