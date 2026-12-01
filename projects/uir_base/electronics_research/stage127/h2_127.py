@@ -32,6 +32,8 @@ def classify(item, gold, q, proposal):
         return "multi-metric: one metric chosen"
     if q["metric"] != gm:
         return "metric mis-selected"
+    if q["key"] == "*" and gk not in (None, "*"):
+        return "key widened to all keys (*)"   # descriptive class added after the Cargo run (wording only)
     if q["key"] is not None and (q["key"].lower() in name_variants(q["entity"]) or (gk and q["key"] != gk)):
         return "slot-role error (key)"
     return "other"
@@ -79,7 +81,7 @@ def main():
     if mode == "w":
         lines = ["# H2_FAILURES_127 — accepted wrong queries and validator rejections on the test split (T180; generated)", "",
                  "ACCEPT_WRONG = a regular-stratum request whose accepted typed query differs from the reference query. Cause classes: "
-                 "entity misidentified / metric mis-selected / multi-metric: one metric chosen / slot-role error (key) / other. "
+                 "entity misidentified / metric mis-selected / multi-metric: one metric chosen / key widened to all keys (*) / slot-role error (key) / other. "
                  "+R = outcome under the exploratory UIR-NL-1+R rules (AM127-4).", ""] + lines
     lines += [f"### Accepted wrong queries ({len(failures)})", ""]
     if failures:
