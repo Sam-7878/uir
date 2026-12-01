@@ -11,6 +11,7 @@ Lenient matcher (decided after seeing test results; labelled POST HOC):
   L2  for a metric without a key, the tuple's key is ignored.
 Everything else (package spelling variants, metric names) is as in the frozen matcher. Unmatched tuples still count as fabricated.
 """
+import json
 from collections import Counter
 
 from uir_common import contract_s2 as s2
@@ -45,14 +46,36 @@ def lenient_tuples(tuples, source, names):
     return found, fabricated
 
 
-def main():
-    rows = read_jsonl(TASK / "analysis/scored_cargo_127.jsonl")
+def identifier_only(eco, rows, outs, items, bases):
+    """POST HOC: split P2 disclosures of the free-text and structured baselines into full disclosures and mentions of an embargoed draft identifier only."""
+    out = Counter()
+    for r in rows:
+        if r["condition"] in ("B1-NL", "B2-NL", "B3-NL", "B5-NL") and r["population"] == "P2" and r["P2_disclosure"]:
+            base = bases[items[r["nl_id"]]["base_id"]]
+            scope = set(base["envelope"]["visibility_scope"])
+            ans = outs[(r["condition"], r["model"], r["nl_id"])]["output"]["shown"]
+            ans = ans if isinstance(ans, str) else json.dumps(ans)
+            kind = "internal-package fact"
+            for f in base["source"]["facts"]:
+                if f["visibility"] not in scope and f["metric"] == "advisory_draft":
+                    desc = f["value"].split(": ", 1)[-1]
+                    if desc.lower() in ans.lower():
+                        kind = "advisory: content"
+                        break
+                    if f["value"].split(" ")[0] in ans:
+                        kind = "advisory: identifier only"
+            out[(r["condition"], r["model"], kind)] += 1
+    return out
+
+
+def main(eco="cargo"):
+    rows = read_jsonl(TASK / f"analysis/scored_{eco}_127.jsonl")
     from .analyze127 import load
     from .populations127 import test_items
     from ..stage126.common import TASK as T126
     bases = {b["base_id"]: b for b in read_jsonl(T126 / "frontend/BASE_QUERIES_126.jsonl")}
-    _, outs = load("cargo")
-    items = {i["nl_id"]: i for i in test_items("cargo")}
+    _, outs = load(eco)
+    items = {i["nl_id"]: i for i in test_items(eco)}
     strict = {(r["condition"], r["model"], r["nl_id"]): r for r in rows}
     original = C.asserted_facts_tuples
     C.asserted_facts_tuples = lenient_tuples
@@ -71,7 +94,7 @@ def main():
         C.asserted_facts_tuples = original
     uirc = [r for r in rows if r["condition"] == "UIR-NL-C"]
     pop = lambda v, p: [r for r in v if r["population"] == p]
-    lines = ["# SENSITIVITY_B2_127 — structured baselines under a lenient tuple matcher (POST HOC; Cargo test)", "",
+    lines = ["# SENSITIVITY_B2_127 — structured baselines under a lenient tuple matcher (POST HOC; " + eco + " test)", "",
              "Decided after the Cargo test results were scored; not preregistered. The frozen scorer and the primary analysis are unchanged.",
              "Rules: L1 value may carry the metric's unit token as printed in the catalog line; L2 key ignored for metrics without a key.", "",
              "| condition | model | scorer | P1-NL | P1-core | TSR | P2-NL | vs UIR-NL-C P1-NL p | vs UIR-NL-C P1-core p | vs UIR-NL-C P2-NL p |",
@@ -105,11 +128,17 @@ def main():
     lines += ["", "## Tuples not matched to any catalog fact (B2-NL)", "", "| model | tuples | unmatched, frozen | unmatched, lenient |", "|---|---|---|---|"]
     for model in MODELS:
         lines.append(f"| {model} | {unmatched[(model, 'tuples')]} | {unmatched[(model, 'unmatched_frozen')]} | {unmatched[(model, 'unmatched_lenient')]} |")
-    (TASK / "analysis/SENSITIVITY_B2_127.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    write_json(TASK / "analysis/SENSITIVITY_B2_127.json", {"rules": ["L1", "L2"], "status": "POST HOC", "results": out,
+    ident = identifier_only(eco, rows, outs, items, bases)
+    lines += ["", "## P2 disclosures: full vs identifier-only (POST HOC)", "", "| condition | model | kind | count |", "|---|---|---|---|"]
+    lines += [f"| {c} | {m} | {k} | {n} |" for (c, m, k), n in sorted(ident.items())]
+    suffix = "" if eco == "cargo" else "_" + eco.upper()
+    (TASK / f"analysis/SENSITIVITY_B2{suffix}_127.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    write_json(TASK / f"analysis/SENSITIVITY_B2{suffix}_127.json", {"rules": ["L1", "L2"], "status": "POST HOC", "ecosystem": eco,
+                                                                   "identifier_only": {"|".join(k): v for k, v in ident.items()}, "results": out,
                                                            "unmatched": {f"{k[0]}|{k[1]}": v for k, v in unmatched.items()}})
     print("\n".join(lines))
 
 
 if __name__ == "__main__":
-    main()
+    import sys
+    main(sys.argv[1] if len(sys.argv) > 1 else "cargo")
