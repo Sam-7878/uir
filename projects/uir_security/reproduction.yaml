@@ -1,6 +1,38 @@
+schema_version: 2
 project: uir_security
+current_revision: v4_4
+canonical_public_baseline: v3_2
+python: ">=3.12"
+tested_os: "Ubuntu 26.04.1 LTS on WSL2"
 facade: scripts/reproduce_project.py
-modes: [verify, tests]
+project_verifier: projects/uir_security/scripts/verify_project.py
+expected_outputs: projects/uir_security/expected_outputs.json
 source: evaluation
 paper_visibility: local_only
-scientific_revalidation: not_performed_in_base_revision
+publication_status: HOLD
+modes:
+  verify:
+    command: "bash projects/uir_security/reproduce.sh verify"
+    gpu_required: false
+    raw_datasets_required: false
+    scope: portal-structure-shared-core-boundary-source-hashes-and-deterministic-contract-smoke
+  deliveries:
+    command: "bash projects/uir_security/reproduce.sh deliveries"
+    gpu_required: false
+    raw_datasets_required: false
+    scope: v4_4-v4_3-and-v3_2-manifest-hash-verification-plus-v4_2-historical-status
+  tests:
+    command: "bash projects/uir_security/reproduce.sh tests"
+    gpu_required: false
+    raw_datasets_required: false
+    scope: pytest-tests-uir_security
+  status:
+    command: "bash projects/uir_security/reproduce.sh status"
+    gpu_required: false
+    raw_datasets_required: false
+    scope: project-directory-evaluation-module-and-tier1-tier2-inventory
+  full:
+    command: "bash projects/uir_security/reproduce.sh full"
+    gpu_required: true
+    raw_datasets_required: true
+    scope: manual-guarded-local-ollama-campaign-not-started-by-facade

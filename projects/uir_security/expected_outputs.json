@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "project": "uir_security",
+  "current_revision": "v4_4",
+  "canonical_public_baseline": "v3_2",
+  "required_portal_dirs": [
+    "docs",
+    "resources",
+    "results",
+    "evaluation",
+    "scripts",
+    "papers"
+  ],
+  "source_hashes": {
+    "src/llm_trust/uir/schema_v2.json": "0480ef7b9de1b38186082e631caf82ea1df0784a0669e201cd04cdc7e6af48e0",
+    "src/llm_trust/policy/security_policy_engine.py": "8b148ec4d00e515164bcedda409f637f092424ff3b4f2eb68515523550989c76",
+    "src/llm_trust/security/capability_gate.py": "6d5b958b211c498585bb21b95b4c1ce53f429d6832e62a6fb9f81a8037d0eac4",
+    "src/llm_trust/security/context_firewall.py": "96e7a7e40e866042ab8a7ed2195713ce439a3c3a06bd048dbfd7481e3570c8da",
+    "src/llm_trust/security/output_guard.py": "4589fdbc4f49f929ccd53949c7d879cfb3aa17230091e7596c33624bd6e90304",
+    "projects/uir_security/evaluation/llm_security_v3_2/closure_campaign.py": "71e45f2d03108b967f05709618966b94cc4d3c0767986030467a1bb80f4b3e08",
+    "projects/uir_security/evaluation/scie_v4/boundary.py": "95b9b14d5b785eca81f638b597e72ecf56438816005daa20c618be4357fba373",
+    "projects/uir_security/evaluation/scie_v4_2/typed_engine.py": "de166e4c66ec6d9742a64fbce16cff1900e400750dd7da32cbb73b625a9cc9f2",
+    "projects/uir_security/evaluation/scie_v4_3/engine.py": "036bc920629ac2a3930e7373bf0163843873de23c7bc44085bd08b544d914348",
+    "projects/uir_security/evaluation/scie_v4_4/engine.py": "c943dde41bb45fc1f14632579e5b4f6544bb8b5515dbd34511604f80ee5aff5e"
+  },
+  "fixture_sha256": "d61031e168c4981d0e17e3f1c952b13bacee49db2b58b74c4667da3242bdf30d",
+  "hash_policy": "exact current source bytes; verifies shared core and uir_security evaluation baselines"
+}

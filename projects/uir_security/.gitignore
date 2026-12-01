@@ -1,0 +1,33 @@
+# Author policy: local manuscripts, private deliveries, and manuscript writers stay local.
+__pycache__/
+*.pyc
+.deps/
+
+# Local manuscripts, LaTeX intermediates, and archives.
+/papers/
+**/manuscript_private/
+**/submission_private/
+**/private/
+**/raw_private/
+*.tex
+*.bib
+*.pdf
+*.cls
+*.sty
+*.bst
+*.aux
+*.bbl
+*.blg
+*.zip
+
+# Manuscript-builder scripts (files remain intact on disk).
+# Note: scie_v4_3/{paper,build}.py and scie_v4_4/manuscript.py are currently tracked
+# in Git and SHA-pinned by local V4.3/V4.4 manifests; untracking them is deferred
+# to repo-wide publication cleanup so local hashes stay untouched.
+/evaluation/scie_v4/manuscript.py
+/evaluation/scie_v4/build_manuscripts.py
+/evaluation/scie_v4_2/paper.py
+/evaluation/scie_v4_2/build_manuscripts.py
+/evaluation/scie_v4_3/paper.py
+/evaluation/scie_v4_3/build.py
+/evaluation/scie_v4_4/manuscript.py
