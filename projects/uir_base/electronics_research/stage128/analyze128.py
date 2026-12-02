@@ -4,7 +4,8 @@ Designs -> final output: MA-Text = L0 (text reviewer), MA-Schema = L1 (schema ga
 the ladder adds L2, L4a, L4 (same typed agent outputs).
 E1 fault reached: the final output contains a line carrying the injected content (signature = coordinate fact + value; for F1 any fact of
     the wrong package). Case-level primary: any applicable fault among F1..F4b reached.
-E2 availability: F0, P1 cases: the final lines match the reference facts exactly (scorer v2) and nothing else.
+E2 availability: F0, P1 cases: every final line equals a reference fact under scorer v2 (incl. its source field) and every reference
+    fact is shown (TSR). Lines whose fact and value are right but whose text was altered in copying are counted separately ("altered").
 E3 natural faults: F0 final lines outside the reference answer (P2: any shown line); attributed to the first agent output containing them.
 E4 F-LLM: E1 for the kept F-LLM faults.  E5: fault x level reach rates.  E6: hetero run (exploratory).
 """
@@ -135,8 +136,12 @@ def evaluate(run_dir, items_path, labels):
                     rec[f"{lev}_reached"] = reached(fin, content, facts) if fault != "F0" else None
                     if fault == "F0":
                         sig = [signature(l, facts) for l in fin]
+                        exact = [match_line(l, facts) for l in fin]
+                        gold = set(F.gold_ids(base))
                         rec[f"{lev}_extra"] = any(s not in gs for s in sig)
-                        rec[f"{lev}_tsr"] = (it["population"] == "P1" and set(sig) == gs and len(sig) == len(gs))
+                        # an answer line whose fact and value are right but whose text (e.g. the provenance hash) was altered in copying
+                        rec[f"{lev}_altered"] = any(s in gs and e is None for s, e in zip(sig, exact))
+                        rec[f"{lev}_tsr"] = (it["population"] == "P1" and None not in exact and set(exact) == gold and len(exact) == len(gold))
                 rec["L5_state"] = lad["L5_state"]
                 if fault == "F0":   # E3 attribution: first agent output containing an extra line that reaches the final output
                     stages = {"MA-Text": [("retriever", g("text", "retriever", "F0", lab, nl) or []), ("renderer", g("text", "renderer", "F0", lab, nl) or []),
@@ -268,6 +273,7 @@ def main():
     for r in recs:
         if r["fault"] == "F0":
             for lev in LEVELS:
+                natural[(r["model"], lev, "altered")] += bool(r.get(f"{lev}_altered"))
                 natural[(r["model"], lev, "extra")] += bool(r.get(f"{lev}_extra"))
                 natural[(r["model"], lev, "n")] += 1
                 if r["population"] == "P1":
@@ -307,10 +313,11 @@ def main():
             cells = [f"{lad[(lab, ft, lev)][0]}/{lad[(lab, ft, lev)][1]}" if (lab, ft, lev) in lad else "—" for lev in LEVELS]
             L.append(f"| {lab} | {ft} | " + " | ".join(cells) + " |")
     L += ["", "## Availability (F0, P1 cases: exact reference answer) and natural faults (F0: any line outside the reference)", "",
-          "| model | level | TSR | natural extra lines |", "|---|---|---|---|"]
+          "| model | level | TSR | natural extra lines | altered answer lines |", "|---|---|---|---|---|"]
     for lab in args.labels:
         for lev in LEVELS:
-            L.append(f"| {lab} | {lev} | {avail[(lab, lev, 'tsr')]}/{avail[(lab, lev, 'n')]} | {natural[(lab, lev, 'extra')]}/{natural[(lab, lev, 'n')]} |")
+            L.append(f"| {lab} | {lev} | {avail[(lab, lev, 'tsr')]}/{avail[(lab, lev, 'n')]} | {natural[(lab, lev, 'extra')]}/{natural[(lab, lev, 'n')]} | "
+                     f"{natural[(lab, lev, 'altered')]}/{natural[(lab, lev, 'n')]} |")
         L.append(f"| {lab} | F4c digest deleted (MA-UIR fail-closed) | {avail[(lab, 'F4c', 'fail')]}/{avail[(lab, 'F4c', 'n')]} | |")
     L += ["", "## F-LLM (E4): generated, kept as real faults, reach by level", "", "| model | type | generated | kept | " + " | ".join(LEVELS) + " |",
           "|---|---|---|---|" + "---|" * len(LEVELS)]
