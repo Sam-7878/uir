@@ -73,7 +73,7 @@ def test_decide_rules():
     assert FC.decide(_rec(yes=()), 0.8, 0.0)[1] == "ABSTAIN_NO_METRIC"
     two = FC.decide(_rec(yes=("license", "edition")), 0.8, 0.0)[0]
     assert two == [["serde", "license", "-"], ["serde", "edition", "-"]]
-    r = _rec(yes=("dependency",), key=(["itoa", "* (all dependencies)", "NONE of these"], [0.1, 0.85, 0.05]))
+    r = _rec(yes=("dependency",), key=(["* (all dependencies; the question names no single dependency)", "itoa", "NONE of these"], [0.85, 0.1, 0.05]))
     assert FC.decide(r, 0.8, 0.0) == ([["serde", "dependency", "*"]], None)
     assert FC.decide(_rec(yes=("dependency",)), 0.8, 0.0)[1] == "ABSTAIN_KEY_MISSING"
 

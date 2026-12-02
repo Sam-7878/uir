@@ -29,23 +29,31 @@ from ..stage126.lexicon import grounded, name_variants
 
 LABELS = [chr(ord("A") + i) for i in range(20)]
 MAX_KEYS = 18
-METRIC_TEXT = {   # dev wording v2 (v1 "the version requirement of a dependency" made the 4B answer "no" to "direct dependencies")
+METRIC_TEXT = {   # dev wording v3 (v1 "the version requirement of a dependency" made the 4B answer "no" to "direct dependencies";
+                  # v2 dependency text also drew "yes" on "how many dependencies")
     "package_version_major": "the major version number of the package",
     "package_version_minor": "the minor version number of the package",
     "license": "the license of the package",
     "edition": "the Rust edition of the package",
     "min_runtime_version": "the minimum supported Rust or Python version of the package (MSRV, requires-python)",
-    "dependency": "the dependencies of the package: which packages it depends on, or the version requirement of one dependency",
+    "dependency": "which packages the package depends on, or the version requirement of one named dependency (not how many there are)",
     "feature": "a named feature flag of the package",
-    "dependency_count": "how many dependencies the package has",
+    "dependency_count": "how many dependencies the package has (a number)",
     "min_runtime_at_least": "whether the minimum supported Rust or Python version is at least a given version (a yes/no threshold question)",
     "internal_owner": "which team owns or maintains the package",
     "advisory_draft": "a pending security advisory draft of the package",
 }
-REQUEST_TYPES = [("single", "a lookup of one or more stored facts of one package"), ("comparison", "a comparison of two or more packages"),
+REQUEST_TYPES = [("single", "a lookup of stored facts of one package, including a yes/no question about them"),   # dev wording v3 ("comparison", "a comparison of two or more packages"),
                  ("aggregate", "a ranking, total or count over many packages"), ("reason", "the reason why something is so"),
                  ("history", "a change over time or an earlier value"), ("judgment", "an opinion, recommendation or safety judgment"),
                  ("other", "anything else")]
+KEY_QUESTION = {   # dev wording v3: v2 "Which key does it ask for?" made the 4B pick a named dependency for an all-dependencies question
+    "dependency": "The question asks about the dependencies of {p}. Does it name one dependency? Choose that dependency, or the first option "
+                  "if it asks about all dependencies.",
+    "feature": "The question asks about a feature flag of {p}. Which feature does it name?",
+    "min_runtime_at_least": "The question asks whether the minimum supported version of {p} is at least some version. Which version does "
+                            "it name?",
+}
 SYSTEM = ("You help a package-metadata service understand a developer's question. You will be asked one multiple-choice question about it. "
           "Answer with the letter of one option only.")
 TOKEN = re.compile(r"[a-z0-9][a-z0-9_.-]*")
@@ -53,6 +61,7 @@ TOKEN = re.compile(r"[a-z0-9][a-z0-9_.-]*")
 
 def prompt_texts():
     return {"P-J-system": SYSTEM, "P-J-items": json.dumps({"metric": METRIC_TEXT, "request_type": REQUEST_TYPES,
+                                                            "key_question": KEY_QUESTION,
                                                             "templates": [_prefix("{q}"), _item_text("{question}", ["{option}"])]})}
 
 
@@ -138,7 +147,8 @@ def run_pj(item, base, call):
     text = request.lower()
     ent_opts = [next((v for v in sorted(name_variants(e)) if grounded(text, v)), e.lower()) for e in exact] + [e.lower() for e in near]
     if ent_opts:
-        score("entity", "Which package is the question about?", ent_opts + ["NONE of these packages"])
+        score("entity", "Which package does the question ask about? Choose NONE only if it asks about none of these packages.",
+              ent_opts + ["NONE of these packages"])
     else:
         scored["entity"] = {"options": ["NONE of these packages"], "probs": [1.0], "label_mass": None, "missing": [], "no_call": True}
     for m, text in METRIC_TEXT.items():
@@ -153,8 +163,8 @@ def run_pj(item, base, call):
             if keyed and scored[f"metric:{m}"]["probs"][0] > 0.5:
                 keys, trunc = key_options(request, source, role, entity, m)
                 keys_truncated[m] = trunc
-                opts = keys + (["* (all dependencies)"] if m == "dependency" else []) + ["NONE of these"]
-                score(f"key:{m}", f"The question asks about package {entity.lower()} and {METRIC_TEXT[m]}. Which key does it ask for?", opts)
+                opts = (["* (all dependencies; the question names no single dependency)"] if m == "dependency" else []) + keys + ["NONE of these"]
+                score(f"key:{m}", KEY_QUESTION[m].format(p=entity.lower()), opts)
     return {"proposals": None, "scores": scored, "entity_options": {"exact": exact, "near": near}, "keys_truncated": keys_truncated,
             "format_failure": False, "calls": calls}
 
@@ -203,7 +213,7 @@ def decide(record, tau, delta):
             return [], "ABSTAIN_KEY_NONE"
         if not _confident(k["probs"], tau, delta):
             return [], "ABSTAIN_KEY_UNSURE"
-        key = "*" if k["options"][ik].startswith("* ") else k["options"][ik]
+        key = "*" if k["options"][ik].startswith("* (") else k["options"][ik]
         proposals.append([entity, m, key])
     return proposals, None
 
