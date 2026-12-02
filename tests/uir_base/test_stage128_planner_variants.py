@@ -64,6 +64,10 @@ def _rec(rt=0, ent=("serde", "NONE of these packages"), pe=(0.95, 0.05), yes=("l
     return {"scores": sc, "entity_options": {"exact": ["SERDE"], "near": []}}
 
 
+def test_request_types_complete():
+    assert [n for n, _ in FC.REQUEST_TYPES] == ["single", "comparison", "aggregate", "reason", "history", "judgment", "other"]
+
+
 def test_decide_rules():
     assert FC.decide(_rec(), 0.8, 0.0) == ([["serde", "license", "-"]], None)
     assert FC.decide(_rec(rt=1), 0.8, 0.0) == ([], "CLARIFY_REQUEST_TYPE")

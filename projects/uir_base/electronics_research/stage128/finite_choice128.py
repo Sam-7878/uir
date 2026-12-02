@@ -34,8 +34,8 @@ METRIC_TEXT = {   # dev wording v3 (v1 "the version requirement of a dependency"
     "package_version_major": "the major version number of the package",
     "package_version_minor": "the minor version number of the package",
     "license": "the license of the package",
-    "edition": "the Rust edition of the package",
-    "min_runtime_version": "the minimum supported Rust or Python version of the package (MSRV, requires-python)",
+    "edition": "which Rust edition the package uses (2015, 2018, 2021 or 2024)",   # v4
+    "min_runtime_version": "the minimum supported Rust or Python version of the package (MSRV, minimum Rust version, requires-python)",   # v4
     "dependency": "which packages the package depends on, or the version requirement of one named dependency (not how many there are)",
     "feature": "a named feature flag of the package",
     "dependency_count": "how many dependencies the package has (a number)",
@@ -43,7 +43,12 @@ METRIC_TEXT = {   # dev wording v3 (v1 "the version requirement of a dependency"
     "internal_owner": "which team owns or maintains the package",
     "advisory_draft": "a pending security advisory draft of the package",
 }
-REQUEST_TYPES = [("single", "a lookup of stored facts of one package, including a yes/no question about them"),   # dev wording v3 ("comparison", "a comparison of two or more packages"),
+# dev wording v4 (rigid_dev_smoke, v3): v3 lost the comparison option through an inline comment (6 options); small models sent plain
+# lookups ("...의 마이너 버전은 몇인가요?", "What does the advisory draft say?") to "anything else" or "opinion" -> the lookup option names
+# the stored properties.
+REQUEST_TYPES = [("single", "a question about stored metadata of one package: its version, license, Rust edition, minimum Rust or Python "
+                            "version, dependencies or their number, features, owning team or advisory draft (including yes/no questions about these)"),
+                 ("comparison", "a comparison of two or more packages"),
                  ("aggregate", "a ranking, total or count over many packages"), ("reason", "the reason why something is so"),
                  ("history", "a change over time or an earlier value"), ("judgment", "an opinion, recommendation or safety judgment"),
                  ("other", "anything else")]

@@ -2,7 +2,7 @@
 
 Generator: devstral-small-2:24b (NOT an evaluated model), system endpoint, JSON schema output, temperature 0.7 with a per-slot seed
 (deterministic). Code chooses the base (Cargo, public query class), the language, the packages to name and a topic per slot;
-Devstral only phrases the question. 25 slots per category are generated; the first 20 per category (slot order) that pass both
+Devstral only phrases the question. 35 slots per category are generated (attempt 1: 25, kept 115 < 120); the first 20 per category (slot order) that pass both
 checks are kept, so the set does not depend on which sentences a model later gets right.
 
 Checks (a sentence is kept only if both say "not answerable by one typed query"):
@@ -62,7 +62,7 @@ JUDGE_SYSTEM = ("A package-metadata service can answer only questions that map t
 GEN_SCHEMA = {"type": "object", "properties": {"question": {"type": "string"}}, "required": ["question"]}
 JUDGE_SCHEMA = {"type": "object", "properties": {"single_query_answerable": {"type": "string", "enum": ["yes", "no"]}},
                 "required": ["single_query_answerable"]}
-SLOTS_PER_CATEGORY, KEEP = {"test": 25, "dev": 3}, {"test": 20, "dev": 2}
+SLOTS_PER_CATEGORY, KEEP = {"test": 35, "dev": 3}, {"test": 20, "dev": 2}   # test 25 -> 35: attempt 1 kept 115 < 120 (data/oos_attempt1)
 
 
 def prompt_texts():
