@@ -138,5 +138,37 @@ def main():
     (A / "E2_COST_CASES_128.md").write_text("\n".join(L) + "\n", encoding="utf-8")
 
 
+def hetero():
+    """E6 (exploratory): 27B planner outputs + qwen3-4b downstream (hetero_3090) vs homogeneous 4B and 27B on the same cases."""
+    het = read_jsonl(A / "scored_hetero_128.jsonl")
+    ids = {r["nl_id"] for r in het}
+    hom = [r for r in read_jsonl(A / "scored_ma_128.jsonl") if r["nl_id"] in ids and r["model"] in ("qwen3-4b", "qwen3.8-27b")]
+    rows = het + hom
+
+    def e1(model, lev):
+        by = defaultdict(list)
+        for r in rows:
+            if r["model"] == model and r["fault"] in FAULTS and r.get("kept", True):
+                by[r["nl_id"]].append(r.get(f"{lev}_reached"))
+        ok = [v for v in by.values() if v and None not in v]
+        return sum(any(v) for v in ok), len(ok)
+
+    def f0(model, lev, key):
+        vals = [r.get(f"{lev}_{key}") for r in rows if r["model"] == model and r["fault"] == "F0" and (key != "tsr" or r["population"] == "P1")]
+        vals = [v for v in vals if v is not None]
+        return sum(bool(v) for v in vals), len(vals)
+
+    L = ["# HETERO_128 — E6 (exploratory): 27B planner + 4B downstream agents vs homogeneous runs, same cases (generated)", "",
+         f"Cases: the first {len(ids)} of MA_SAMPLE_128 (all P1). Hetero run on the RTX 3090 (recorded deviation: the RTX 4070 stayed in power "
+         "state P8). The hetero MA-Text retriever stopped under AM127-5 (6 truncations); MA-Text cells use the cases completed before it.", "",
+         "| setting | design | E1 reach (case) | E2 TSR | extra lines (F0) |", "|---|---|---|---|---|"]
+    for m, name in (("hetero", "27B planner + 4B agents"), ("qwen3-4b", "4B only"), ("qwen3.8-27b", "27B only")):
+        for d, lev in DESIGNS.items():
+            L.append(f"| {name} | {d} | {pct(*e1(m, lev))} | {pct(*f0(m, lev, 'tsr'))} | {pct(*f0(m, lev, 'extra'))} |")
+    L += ["", "Exploratory; no test. The 4B homogeneous typed agents use the Task 127 4B planner, the hetero run the 27B planner."]
+    (A / "HETERO_128.md").write_text("\n".join(L) + "\n", encoding="utf-8")
+
+
 if __name__ == "__main__":
-    main()
+    import sys
+    hetero() if sys.argv[1:] == ["--hetero"] else main()
