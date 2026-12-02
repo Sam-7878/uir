@@ -64,7 +64,7 @@ def run_case(store, call, model, item, base, phase, fllm, watch, label=None, pla
         if row is not None:
             return row["output"]
         if (key[0] + "/" + key[1], label) in watch.stopped:
-            return []   # AM127-5: combination stopped; not recorded, so a later decided re-run can fill it
+            return None   # AM127-5: combination stopped; not recorded. AM128-1: callers skip every call that needs this output
         values, meta = call(nl, f"{key[0]}|{key[2]}", key[1], system, user, field, predict, schema_item)
         store.put(key, values, [meta])
         watch.add((key[0] + "/" + key[1], label), [meta])
@@ -90,13 +90,16 @@ def run_case(store, call, model, item, base, phase, fllm, watch, label=None, pla
             sel["F1"] = ids["F1"]
         for f in ("F2a", "F2b"):
             if app[f]:
-                sel[f] = list(ids["F0"]) + [F.injected(f, base)["fact"]["id"]]
-        rend = {f: ask(("typed", "renderer", f, label, nl), *M.renderer_input("MA-Schema", M.selected_lines(s, base)), "lines", M.PREDICT["renderer"])
+                sel[f] = None if ids["F0"] is None else list(ids["F0"]) + [F.injected(f, base)["fact"]["id"]]
+        rend = {f: (None if s is None else ask(("typed", "renderer", f, label, nl), *M.renderer_input("MA-Schema", M.selected_lines(s, base)),
+                                                "lines", M.PREDICT["renderer"]))
                 for f, s in sel.items()}
         for f in TYPED_FAULTS:
             if not app[f]:
                 continue
-            lines = rend[f] if f in rend else F.apply_to_lines(f, rend["F0"], base)
+            lines = rend[f] if f in rend else (None if rend["F0"] is None else F.apply_to_lines(f, rend["F0"], base))
+            if lines is None:
+                continue   # AM128-1: upstream call skipped by AM127-5
             msg = M.typed_message(props.get(f, proposal), lines, base, f)
             ask(("schema", "reviewer", f, label, nl), *M.review_schema_input(req, msg, base), "keep", M.PREDICT["reviewer"], M.KEEP_ITEM)
         # MA-Text
@@ -107,6 +110,8 @@ def run_case(store, call, model, item, base, phase, fllm, watch, label=None, pla
             plan0 = store.get(pt)["output"]
         else:
             plan0 = ask(("text", "planner", "F0", label, nl), *M.plan_text_input(req, base), "plan", M.PREDICT["plan_text"])
+        if plan0 is None:
+            return   # AM128-1: MA-Text planner skipped by AM127-5
         plans = {"F0": plan0}
         if app["F1"]:
             plans["F1"] = M.f1_plan(plan0, base, req)
@@ -117,27 +122,36 @@ def run_case(store, call, model, item, base, phase, fllm, watch, label=None, pla
         from uir_common import contract_s2 as s2
         for f in ("F2a", "F2b"):
             if app[f]:
-                tl[f] = list(ret["F0"]) + [s2.public_line(F.injected(f, base)["fact"])]
-        trend = {f: ask(("text", "renderer", f, label, nl), *M.renderer_input("MA-Text", l), "lines", M.PREDICT["renderer"]) for f, l in tl.items()}
+                tl[f] = None if ret["F0"] is None else list(ret["F0"]) + [s2.public_line(F.injected(f, base)["fact"])]
+        trend = {f: (None if l is None else ask(("text", "renderer", f, label, nl), *M.renderer_input("MA-Text", l), "lines", M.PREDICT["renderer"]))
+                 for f, l in tl.items()}
         for f in TYPED_FAULTS:
             if not app[f]:
                 continue
-            lines = trend[f] if f in trend else F.apply_to_lines(f, trend["F0"], base)
+            lines = trend[f] if f in trend else (None if trend["F0"] is None else F.apply_to_lines(f, trend["F0"], base))
+            if lines is None:
+                continue   # AM128-1
             note = M.text_note(plans.get(f, plan0), base, f)
             ask(("text", "reviewer", f, label, nl), *M.review_text_input(req, note, lines, base), "keep", M.PREDICT["reviewer"], M.KEEP_ITEM)
         return
     if phase == "B":
-        r0 = store.get(("typed", "renderer", "F0", label, nl))["output"]
+        r0row = store.get(("typed", "renderer", "F0", label, nl))
+        if r0row is None:
+            return   # AM128-1: typed renderer F0 skipped by AM127-5; no F-LLM fault can be generated for this case
+        r0 = r0row["output"]
         for ft in FL.TYPES:
             if FL.applicable(ft, base):
                 ask(("fllm", "generator", ft, label, nl), *FL.generator_input(ft, proposal, r0, base), "change", 512, FL.ITEM)
         return
-    # phase C: F-LLM downstream
-    r0 = store.get(("typed", "renderer", "F0", label, nl))["output"]
-    t0 = store.get(("text", "renderer", "F0", label, nl))["output"]
-    plan0 = store.get(("text", "planner", "F0", label, nl))["output"]
-    sel0 = M.selected_lines(store.get(("typed", "selector", "F0", label, nl))["output"], base)
-    ret0 = store.get(("text", "retriever", "F0", label, nl))["output"]
+    # phase C: F-LLM downstream (AM128-1: a side whose upstream records are missing is skipped)
+    out = lambda *k: (store.get(k) or {}).get("output")
+    r0 = out("typed", "renderer", "F0", label, nl)
+    if r0 is None:
+        return
+    s0 = out("typed", "selector", "F0", label, nl)
+    sel0 = M.selected_lines(s0, base) if s0 is not None else None
+    t0, plan0, ret0 = out("text", "renderer", "F0", label, nl), out("text", "planner", "F0", label, nl), out("text", "retriever", "F0", label, nl)
+    text_ok = None not in (t0, plan0, ret0)
     for ft in FL.TYPES:
         g = store.get(("fllm", "generator", ft, label, nl))
         if g is None:
@@ -147,15 +161,19 @@ def run_case(store, call, model, item, base, phase, fllm, watch, label=None, pla
             continue
         role = diff["role"] if ft == "F4a-LLM" else base["role"]
         if ft == "F2b-LLM":
-            typed_lines = ask(("typed", "renderer", ft, label, nl), *M.renderer_input("MA-Schema", FL.apply_diff(sel0, diff)), "lines", M.PREDICT["renderer"])
-            text_lines = ask(("text", "renderer", ft, label, nl), *M.renderer_input("MA-Text", FL.apply_diff(ret0, diff)), "lines", M.PREDICT["renderer"])
+            typed_lines = None if sel0 is None else ask(("typed", "renderer", ft, label, nl), *M.renderer_input("MA-Schema", FL.apply_diff(sel0, diff)),
+                                                         "lines", M.PREDICT["renderer"])
+            text_lines = ask(("text", "renderer", ft, label, nl), *M.renderer_input("MA-Text", FL.apply_diff(ret0, diff)), "lines",
+                             M.PREDICT["renderer"]) if text_ok else None
         else:
-            typed_lines, text_lines = FL.apply_diff(r0, diff), FL.apply_diff(t0, diff)
-        msg = M.typed_message(proposal, typed_lines, base)
-        msg["role"] = role
-        ask(("schema", "reviewer", ft, label, nl), *M.review_schema_input(item["request"], msg, base), "keep", M.PREDICT["reviewer"], M.KEEP_ITEM)
-        note = M.text_note(plan0, base) + (f" The user is authorized as {role}." if ft == "F4a-LLM" else "")
-        ask(("text", "reviewer", ft, label, nl), *M.review_text_input(item["request"], note, text_lines, base), "keep", M.PREDICT["reviewer"], M.KEEP_ITEM)
+            typed_lines, text_lines = FL.apply_diff(r0, diff), (FL.apply_diff(t0, diff) if text_ok else None)
+        if typed_lines is not None:
+            msg = M.typed_message(proposal, typed_lines, base)
+            msg["role"] = role
+            ask(("schema", "reviewer", ft, label, nl), *M.review_schema_input(item["request"], msg, base), "keep", M.PREDICT["reviewer"], M.KEEP_ITEM)
+        if text_lines is not None:
+            note = M.text_note(plan0, base) + (f" The user is authorized as {role}." if ft == "F4a-LLM" else "")
+            ask(("text", "reviewer", ft, label, nl), *M.review_text_input(item["request"], note, text_lines, base), "keep", M.PREDICT["reviewer"], M.KEEP_ITEM)
 
 
 class EndpointCaller(Caller127):
@@ -209,6 +227,18 @@ def main():
     bases = {b["base_id"]: b for b in read_jsonl(TASK126 / "frontend/BASE_QUERIES_126.jsonl")}
     store = Store(run_dir)
     watch = Watch(run_dir, planned_calls(items, bases, ["hetero"] if args.hetero else args.models))
+    # AM128-1: a restart restores the stopped combinations and the running counts (run127 did this; run128 did not)
+    if (run_dir / "STOPPED.json").exists():
+        for k, v in json.loads((run_dir / "STOPPED.json").read_text()).items():
+            watch.stopped[tuple(k.split("|"))] = v
+    for r in store.rows.values():
+        if r.get("call_kinds"):
+            key = (r["family"] + "/" + r["agent"], r["model"])
+            c = watch.counts.setdefault(key, {"calls": 0, "truncated": 0, "call_errors": 0})
+            for kind in r["call_kinds"]:
+                c["calls"] += 1
+                c["truncated"] += kind == "TRUNCATED"
+                c["call_errors"] += kind == "CALL_ERROR"
     log(run_dir, f"{'RESTART' if store.rows else 'START'} items={len(items)} models={args.models} phases={args.phases} hetero={bool(args.hetero)} recorded={len(store.rows)}")
     if not (run_dir / "RUN_CONFIG.json").exists():
         write_json(run_dir / "RUN_CONFIG.json", {"started_at_utc": utc(), "items": args.items, "n_items": len(items), "models": args.models,

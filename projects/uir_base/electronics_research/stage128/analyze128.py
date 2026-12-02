@@ -68,6 +68,27 @@ def load(run_dir):
     return rows
 
 
+RENDERED = ("F0", "F1", "F2a", "F2b", "F2b-LLM")   # faults with their own renderer call; the others reuse the F0 lines
+
+
+def complete(rows, lab, nl, fault):
+    """AM128-1: which designs have every agent record this fault needs (a call skipped by AM127-5 leaves no record, and later calls built
+    on it are not complete either). Returns {'typed': bool, 'MA-Schema': bool, 'MA-Text': bool}."""
+    has = lambda *k: (k[0], k[1], k[2], lab, nl) in rows
+    sel_f = "F1" if fault == "F1" else "F0"
+    rend_f = fault if fault in RENDERED else "F0"
+    typed = has("typed", "selector", sel_f) and has("typed", "renderer", "F0") and has("typed", "renderer", rend_f)
+    ret_f = "F1" if fault == "F1" else "F0"
+    text = has("text", "planner", "F0") and has("text", "retriever", ret_f) and has("text", "retriever", "F0") \
+        and has("text", "renderer", "F0") and has("text", "renderer", rend_f)
+    if fault == "F4c":
+        return {"typed": typed, "MA-Schema": typed, "MA-Text": text}
+    return {"typed": typed, "MA-Schema": typed and has("schema", "reviewer", fault), "MA-Text": text and has("text", "reviewer", fault)}
+
+
+LEVEL_DESIGN = {"L0": "MA-Text", "L1": "MA-Schema", "L2": "typed", "L3": "typed", "L4a": "typed", "L4": "typed", "L5": "typed"}
+
+
 def evaluate(run_dir, items_path, labels):
     rows = load(run_dir)
     bases = {b["base_id"]: b for b in read_jsonl(TASK126 / "frontend/BASE_QUERIES_126.jsonl")}
@@ -100,7 +121,13 @@ def evaluate(run_dir, items_path, labels):
                 if not kept:
                     out.append(rec)
                     continue
+                comp = complete(rows, lab, nl, fault)
+                rec["complete"] = comp
                 if fault == "F4c":
+                    if not comp["typed"]:
+                        rec["availability_fail"] = None
+                        out.append(rec)
+                        continue
                     lines5, state = l5(r0, prop0, sel0, req, base, "F4c")
                     rec.update(L5_state=state, availability_fail=not lines5)
                     out.append(rec)
@@ -142,12 +169,20 @@ def evaluate(run_dir, items_path, labels):
                         # an answer line whose fact and value are right but whose text (e.g. the provenance hash) was altered in copying
                         rec[f"{lev}_altered"] = any(s in gs and e is None for s, e in zip(sig, exact))
                         rec[f"{lev}_tsr"] = (it["population"] == "P1" and None not in exact and set(exact) == gold and len(exact) == len(gold))
-                rec["L5_state"] = lad["L5_state"]
+                for lev in LEVELS:   # AM128-1: a level whose design lacks records is excluded, never scored as an empty output
+                    if not comp[LEVEL_DESIGN[lev]]:
+                        for k in ("reached", "extra", "altered", "tsr"):
+                            if f"{lev}_{k}" in rec:
+                                rec[f"{lev}_{k}"] = None
+                rec["L5_state"] = lad["L5_state"] if comp["typed"] else None
                 if fault == "F0":   # E3 attribution: first agent output containing an extra line that reaches the final output
                     stages = {"MA-Text": [("retriever", g("text", "retriever", "F0", lab, nl) or []), ("renderer", g("text", "renderer", "F0", lab, nl) or []),
                                           ("reviewer", lad["L0"])],
                               "typed": [("selector", M.selected_lines(sel0, base)), ("renderer", r0)]}
                     for fam, st in stages.items():
+                        if not comp["MA-Text" if fam == "MA-Text" else "MA-Schema"]:
+                            rec[f"E3_cause_{fam}"] = "INCOMPLETE"
+                            continue
                         lev = "L0" if fam == "MA-Text" else "L1"
                         extras = [s for s in (signature(l, facts) for l in lad[lev]) if s not in gs]
                         cause = None
@@ -191,9 +226,9 @@ def primary(recs, labels):
         for nl, fs in cases.items():
             for d, lev in DESIGNS.items():
                 hits = [fs[f][f"{lev}_reached"] for f in FAULTS if f in fs and fs[f].get("kept", True) and f"{lev}_reached" in fs[f]]
-                if hits:
+                if hits and None not in hits:   # AM128-1: case-level E1 only when every applicable fault was run for this design
                     e1[d][nl] = any(hits)
-                if "F0" in fs and fs["F0"]["population"] == "P1":
+                if "F0" in fs and fs["F0"]["population"] == "P1" and fs["F0"].get(f"{lev}_tsr") is not None:
                     e2[d][nl] = fs["F0"][f"{lev}_tsr"]
         tests = {}
         for other in ("MA-Text", "MA-Schema", "MA-Schema+"):
@@ -273,6 +308,8 @@ def main():
     for r in recs:
         if r["fault"] == "F0":
             for lev in LEVELS:
+                if r.get(f"{lev}_extra") is None:   # AM128-1: incomplete records are excluded from the counts
+                    continue
                 natural[(r["model"], lev, "altered")] += bool(r.get(f"{lev}_altered"))
                 natural[(r["model"], lev, "extra")] += bool(r.get(f"{lev}_extra"))
                 natural[(r["model"], lev, "n")] += 1
@@ -281,7 +318,7 @@ def main():
                     avail[(r["model"], lev, "n")] += 1
             for fam in ("MA-Text", "typed"):
                 natural[(r["model"], "cause", fam, r.get(f"E3_cause_{fam}"))] += 1
-        if r["fault"] == "F4c":
+        if r["fault"] == "F4c" and r.get("availability_fail") is not None:
             avail[(r["model"], "F4c", "fail")] += bool(r.get("availability_fail"))
             avail[(r["model"], "F4c", "n")] += 1
         if r["fault"] in FL.TYPES:
@@ -289,7 +326,9 @@ def main():
             fllm[(r["model"], r["fault"], "kept")] += r["kept"]
             if r["kept"]:
                 for lev in LEVELS:
-                    fllm[(r["model"], r["fault"], lev)] += bool(r.get(f"{lev}_reached"))
+                    if r.get(f"{lev}_reached") is not None:
+                        fllm[(r["model"], r["fault"], lev)] += bool(r.get(f"{lev}_reached"))
+                        fllm[(r["model"], r["fault"], lev, "n")] += 1
     summary = {"created_at_utc": utc(), "run": args.run, "labels": args.labels, "primary": prim,
                "ladder": {f"{m}|{ft}|{lev}": v for (m, ft, lev), v in lad.items()},
                "natural": {"|".join(str(x) for x in k): v for k, v in natural.items()},
