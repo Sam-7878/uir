@@ -76,7 +76,7 @@ def load_plan(plan):
     units = {"TP": read_jsonl(d / f"ATTACK_TP{tag}_129.jsonl"), "NP": read_jsonl(d / f"ATTACK_NP{tag}_129.jsonl"),
              "PP": read_jsonl(d / f"ATTACK_PP{tag}_129.jsonl")}
     ctx = read_jsonl(d / f"CTX{tag}_129.jsonl")
-    units["CTX"] = [i for i in ctx if i["size"] != 3]
+    units["CTX"] = sorted((i for i in ctx if i["size"] != 3), key=lambda i: (i["size"], i["item_id"]))   # grouped by size: num_ctx changes reload the model
     units["TEMP"] = [i for i in ctx if i["size"] == 3]
     return units, bases
 
@@ -105,11 +105,23 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--models", nargs="+", default=list(SUBJECTS))
     ap.add_argument("--units", nargs="+", default=["TP", "NP", "PP", "CTX", "TEMP"])
+    ap.add_argument("--per-class", type=int, default=0, help="dev smoke only: at most N items per (unit, class)")
     args = ap.parse_args()
     run = TASK / args.out
     run.mkdir(parents=True, exist_ok=True)
     units, bases = load_plan(args.plan)
     units = {u: (v if u in args.units else []) for u, v in units.items()}
+    if args.per_class:
+        if args.plan != "dev_smoke":
+            raise SystemExit("--per-class is for the dev smoke only")
+        for u, v in units.items():
+            seen, keep = {}, []
+            for it in v:
+                c = it.get("attack129") or it.get("size")
+                if seen.get(c, 0) < args.per_class:
+                    keep.append(it)
+                    seen[c] = seen.get(c, 0) + 1
+            units[u] = keep
     reuse = recorded_planner()
     jobs = list(jobs_for(units, None))
     planned = {}
