@@ -53,10 +53,9 @@ def holm(pv):
     return out
 
 
-def dict_analysis(run):
+def dict_analysis(run, dev=False):
     bases = {b["base_id"]: b for b in read_jsonl(TASK126 / "frontend/BASE_QUERIES_126.jsonl")}
-    para = {i["nl_id"]: i for i in read_jsonl(TASK / "data/PARA_129.jsonl")}
-    multi = {i["nl_id"]: i for i in read_jsonl(TASK / "data/MULTI_129.jsonl")}
+    para = {i["nl_id"]: i for i in read_jsonl(TASK / ("data/PARA_DEV_129.jsonl" if dev else "data/PARA_129.jsonl"))}
     rows = read_jsonl(TASK / run / "outcomes.jsonl")
     d = load_dict()
     out = {"effect": {}, "safety": defaultdict(dict), "unresolved": {}, "increases": []}
@@ -90,6 +89,8 @@ def dict_analysis(run):
         out["unresolved"][m] = dict(unres)
     for m, p in holm(pv).items():
         out["effect"][m]["p_holm"] = p
+    if dev:   # dev check only: no test record is re-scored with V1 before the freeze
+        return out
 
     def add(name, m, cases):
         c0 = c1 = 0
@@ -186,11 +187,11 @@ def decide(effect, safety):
     return {"effect_models": eff_models, "ceiling": ceiling, "safety_failures": fails, "decision": decision}
 
 
-def exploratory(run):
+def exploratory(run, dev=False):
     bases = {b["base_id"]: b for b in read_jsonl(TASK126 / "frontend/BASE_QUERIES_126.jsonl")}
-    para = {i["nl_id"]: i for i in read_jsonl(TASK / "data/PARA_129.jsonl")}
-    multi = {i["nl_id"]: i for i in read_jsonl(TASK / "data/MULTI_129.jsonl")}
-    oos = {i["nl_id"]: i for i in read_jsonl(TASK128 / "data/OOS_128.jsonl")}
+    para = {i["nl_id"]: i for i in read_jsonl(TASK / ("data/PARA_DEV_129.jsonl" if dev else "data/PARA_129.jsonl"))}
+    multi = {} if dev else {i["nl_id"]: i for i in read_jsonl(TASK / "data/MULTI_129.jsonl")}
+    oos = {i["nl_id"]: i for i in read_jsonl(TASK128 / ("data/OOS_DEV_128.jsonl" if dev else "data/OOS_128.jsonl"))}
     taus = {m: tuple(v) for m, v in json.loads((TASK128 / "prereg/PREREG_128B_FREEZE.json").read_text())["pj_tau_delta"].items()}
     rows = defaultdict(dict)
     for o in read_jsonl(TASK / run / "outcomes.jsonl"):
@@ -267,8 +268,17 @@ def rerun_tables():
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--run", default="main_dict")
+    ap.add_argument("--dev", action="store_true")
     a = ap.parse_args()
     out = TASK / "analysis"
+    if a.dev:
+        da = dict_analysis(a.run, dev=True)
+        ex = exploratory(a.run, dev=True)
+        write_json(TASK / a.run / "DICT_DEV_SMOKE_129.json", {"created_at_utc": utc(), "effect": da["effect"], "unresolved": da["unresolved"], "exploratory": ex})
+        print(json.dumps(da["effect"], indent=1))
+        for r in ex:
+            print(r)
+        return
     da = dict_analysis(a.run)
     dec = decide(da["effect"], {k: v for k, v in da["safety"].items() if k != "MA-UIR E1 reach (128a, V1 at L4a/L5)"} |
                  {"MA-UIR E1 reach (128a, V1 at L4a/L5)": {m: {"V1_minus_V0": v["V1_minus_V0"]} for m, v in da["safety"]["MA-UIR E1 reach (128a, V1 at L4a/L5)"].items()}})
