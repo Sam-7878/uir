@@ -272,7 +272,8 @@ def main():
         return
     write_json(TASK / "analysis/RIGIDITY_128.json", summ)
     with open(TASK / "analysis/RIGIDITY_128.csv", "w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=list(summ["table"][0].keys()))
+        # post-freeze fix (output format only): the field list is the union of all rows (R9 columns exist only for P-J)
+        w = csv.DictWriter(f, fieldnames=list(dict.fromkeys(k for r in summ["table"] for k in r)), restval="")
         w.writeheader()
         w.writerows(summ["table"])
     (TASK / "analysis/RIGIDITY_128.md").write_text(markdown("RIGIDITY_128 — 128b structure burden and rigidity (key secondary / exploratory)",
