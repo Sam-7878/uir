@@ -17,7 +17,7 @@ from ..stage126.conditions_nl import PLANNER_SYSTEM
 from ..stage127.run127 import Watch, log
 from ..stage128 import finite_choice128 as FC
 from ..stage128.planner_variants128 import RawCaller, run_variant
-from .common129 import TASK, TASK126, TASK128, read_jsonl, utc, write_json
+from .common129 import TASK, TASK126, TASK128, read_jsonl, utc, warm, write_json
 
 CALLS = {"P-a": 1, "S0": 1, "GATE": 1, "V2": 1}
 
@@ -93,6 +93,7 @@ def main():
             if all((m, v, i["nl_id"]) in done for v, items in plan for i in items):
                 continue
             log(run, f"model {m} digest {verify_digests([m])[m]}")
+            warm(m, lambda s: log(run, s))
             call = RawCaller(m, 126, cap)
             for v, items in plan:
                 for idx, it in enumerate(items):

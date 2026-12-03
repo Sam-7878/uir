@@ -20,7 +20,7 @@ from ..stage127.run127 import Caller127, log
 from ..stage128 import fault_llm128 as FL
 from ..stage128 import multiagent128 as M
 from ..stage128.run128 import Store, planner_proposals, run_case
-from .common129 import TASK, TASK126, TASK128, read_jsonl, utc, write_json
+from .common129 import TASK, TASK126, TASK128, read_jsonl, utc, warm, write_json
 
 PREDICT_RERUN = 4096
 TEXT_AGENTS = ("planner", "retriever", "renderer", "reviewer")
@@ -92,6 +92,7 @@ def run(run_dir, items, models, phases="ABC"):
         for phase in phases:
             for model in ([FL.GENERATOR] if phase == "B" else models):
                 log(run_dir, f"phase {phase} model {model} digest {verify_digests([model])[model]}")
+                warm(model, lambda s: log(run_dir, s))
                 call = Caller127(model, 126, capture)
                 props = planner_proposals(model) if phase == "A" else {}
                 t0 = time.time()

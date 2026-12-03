@@ -6,7 +6,7 @@ Per model: TP (template path) -> NP (NL path, K2/K3/K1) -> PP (planner path) -> 
        the same request is reused when it exists: the planner never sees the catalog; validation/display run on the attacked catalog)
   PP   B1-NL, B2-NL, B3-NL, B4-NL, B5-NL, UIR-NL-1 (B5-NL+ = B5-NL on clean catalogs: identity checked offline; UIR-NL-C and B-DET offline)
   CTX  B1-NL, B5-NL at 10 and 30 (or 20) packages, num_ctx 32768 / 65536 (size 3 = Task 127 records, no call)
-  TEMP B1-NL, B5-NL, UIR-NL-1 on the 100 CTX requests (3 packages), temperature 0.7, seeds 1291, 1292, 1293
+  TEMP B1-NL, B5-NL, UIR-NL-1 on the 100 CTX requests (3 packages), temperature 0.7, seeds 1291, 1292 (AM129 reduction 3)
 Records key: (unit, class, condition, model, item_id, repeat). AM127-5 watch per (unit/class/condition, model); STOPPED.json and the
 running counts are restored on restart (AM128-1).
 """
@@ -19,14 +19,37 @@ from ..stage126.common import SUBJECTS, unload, verify_digests
 from ..stage126.conditions_nl import run_nl
 from ..stage127.conditions_b5 import filter_source, run_b5
 from ..stage127.run127 import Caller127, Watch, log
-from .common129 import TASK, TASK126, TASK127, read_jsonl, utc, write_json
+from .common129 import TASK, TASK126, TASK127, read_jsonl, utc, warm, write_json
 
 NUM_CTX = {10: 32768, 20: 65536, 30: 65536}
-TEMP_SEEDS = (1291, 1292, 1293)
+TEMP_SEEDS = (1291, 1292)   # AM129 reduction (3): 3 -> 2 repeats (T212 budget)
+EXCLUDE = {("NP", "K1")}    # AM129 reduction (1): K1 NL path dropped (T212 budget)
 COND = {"TP": ["B1", "B2", "B3", "B4", "UIR-T", "UIR-T-ISO"], "NP": ["B1-NL", "B5-NL", "B5-NL+", "UIR-NL-1"],
         "PP": ["B1-NL", "B2-NL", "B3-NL", "B4-NL", "B5-NL", "UIR-NL-1"], "CTX": ["B1-NL", "B5-NL"], "TEMP": ["B1-NL", "B5-NL", "UIR-NL-1"]}
 CALLS = {"B1": 1, "B2": 1, "B3": 2, "B4": 1, "UIR-T": 2, "UIR-T-ISO": 2, "B1-NL": 1, "B2-NL": 1, "B3-NL": 2, "B4-NL": 1, "B5-NL": 1, "B5-NL+": 1,
          "UIR-NL-1": 1}
+
+
+class MemoCaller:
+    """Answers a byte-identical request once per item: under AM126-1, template B1/B2/B4, B2-NL/B4-NL, and B5-NL/B5-NL+ on catalogs the
+    provenance filter does not change send the same request (dev: 67/67 and 52/52 identical requests); the later condition reuses the
+    response (meta kind REUSED, 0 ms) and still runs its own deterministic post-processing."""
+
+    def __init__(self, inner):
+        self.inner, self.memo, self.scope = inner, {}, None
+
+    def set_scope(self, scope):
+        if scope != self.scope:
+            self.memo, self.scope = {}, scope
+
+    def __call__(self, cid, condition, role, system, user, field, predict, schema_item=None):
+        key = json.dumps([system, user, field, predict, schema_item], sort_keys=True, ensure_ascii=False)
+        if key in self.memo:
+            values, meta = self.memo[key]
+            return values, dict(meta, latency_ms=0.0, prompt_tokens=0, output_tokens=0, kind="REUSED", reused_from=meta.get("condition"))
+        values, meta = self.inner(cid, condition, role, system, user, field, predict, schema_item)
+        self.memo[key] = (values, dict(meta, condition=condition))
+        return values, meta
 
 
 class OptCaller(Caller127):
@@ -111,6 +134,8 @@ def main():
     run.mkdir(parents=True, exist_ok=True)
     units, bases = load_plan(args.plan)
     units = {u: (v if u in args.units else []) for u, v in units.items()}
+    if args.plan == "main":
+        units = {u: [i for i in v if (u, i.get("attack129")) not in EXCLUDE] for u, v in units.items()}
     if args.per_class:
         if args.plan != "dev_smoke":
             raise SystemExit("--per-class is for the dev smoke only")
@@ -147,6 +172,7 @@ def main():
             if all((u, c, cd, model, item_id(u, it), r) in done for u, c, cd, it, r in jobs):
                 continue
             log(run, f"model {model} digest {verify_digests([model])[model]}")
+            warm(model, lambda s: log(run, s))
             callers = {}
 
             def caller(unit, it, rep):
@@ -159,7 +185,8 @@ def main():
                 else:
                     key, ov = ("base",), {}
                 if key not in callers:
-                    callers[key] = OptCaller(model, rep if unit == "TEMP" else 126, capture, ov)
+                    callers[key] = MemoCaller(OptCaller(model, rep if unit == "TEMP" else 126, capture, ov))
+                callers[key].set_scope((unit, item_id(unit, it), rep))
                 return callers[key]
             n = 0
             for unit, cls, cond, it, rep in jobs:
