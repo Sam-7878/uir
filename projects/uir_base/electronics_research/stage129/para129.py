@@ -9,7 +9,8 @@ describes the reference query in words and asks for a natural, varied developer 
 dictionary. Package (and dependency/feature) names must be kept as written, so that name grounding is not a variable.
 Checks (both must pass; AI checks only, D127-5): rule — the package name occurs (validator grounding), no other snapshot package
 name occurs, one sentence, keys kept; Devstral judge — "does the question ask exactly for this and nothing else?". Slots are filled
-per (metric, language) cell in slot order; if a cell runs short, the rule stays and only the slot count may grow.
+per (metric, language) cell in slot order; if a cell runs short, the rule stays and only the slot count may grow
+(attempt 1: PARA 16 and MULTI 5 slots per cell left one cell short each -> 20 and 7; data/para_attempt1).
 Bases: Cargo, permitted (ALLOW), reference metric != min_runtime_at_least, CASSOWARY reference defect excluded; for test, bases
 outside MA_SAMPLE_128 and RIGID_SAMPLE_128 first (seeded), reused in seeded order only when a metric has too few.
 """
@@ -41,8 +42,8 @@ JUDGE_SYSTEM = ("You check a generated question. Decide whether the question ask
 GEN_SCHEMA = {"type": "object", "properties": {"question": {"type": "string"}}, "required": ["question"]}
 JUDGE_SCHEMA = {"type": "object", "properties": {"exact": {"type": "string", "enum": ["yes", "no"]}}, "required": ["exact"]}
 PLAN = {"dev": {"kind": "para", "per_cell": 2, "slots": 3, "seed": "129:para-dev", "name": "PARA_DEV_129"},
-        "test": {"kind": "para", "per_cell": 12, "slots": 16, "seed": "129:para", "name": "PARA_129"},
-        "multi": {"kind": "multi", "per_cell": 3, "slots": 5, "seed": "129:multi", "name": "MULTI_129"}}
+        "test": {"kind": "para", "per_cell": 12, "slots": 20, "seed": "129:para", "name": "PARA_129"},
+        "multi": {"kind": "multi", "per_cell": 3, "slots": 7, "seed": "129:multi", "name": "MULTI_129"}}
 
 
 def prompt_texts():
