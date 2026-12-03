@@ -17,6 +17,10 @@ NAME = {"qwen3-4b": "4B", "ministral-14b": "14B", "qwen3.8-27b": "27B"}
 MODELS = ("qwen3-4b", "ministral-14b", "qwen3.8-27b")
 
 
+def fp(p):
+    return "<0.001" if p < 0.001 else f"{p:.3f}"
+
+
 def frac(k, n):
     return f"{k}/{n}"
 
@@ -188,8 +192,88 @@ def rq2_rigidity():
     f = A / "RIGIDITY_128.json"
     if not f.exists():
         (OUT / "results_rq2_rigidity.tex").write_text("\\textit{[Pending: Task 128b.]}\n", encoding="utf-8")
-        return False
-    return True   # filled in after T206 (written by rigidity_text, below)
+        return
+    s = json.loads(f.read_text())
+    T = {(r["model"], r["variant"]): r for r in s["table"]}
+    C = s["contrasts"]
+    # generation latency of P-a on the same 200 regular sentences (Task 127 records) and P-J latency (rigid_main)
+    from .common128 import TASK127
+    ids = {i["nl_id"] for i in read_jsonl(TASK / "data/RIGID_SAMPLE_128.jsonl") if i["group"] == "regular"}
+    lat_a, lat_j = {}, {}
+    for o in read_jsonl(TASK127 / "main_cargo/outcomes.jsonl"):
+        if o["condition"] == "UIR-NL-1" and o["nl_id"] in ids:
+            lat_a.setdefault(o["model"], []).append(o["latency_ms"] / 1000)
+    for o in read_jsonl(TASK / "rigid_main/outcomes.jsonl"):
+        if o["variant"] == "P-J" and o["nl_id"] in ids:
+            lat_j.setdefault(o["model"], []).append(o["latency_ms"] / 1000)
+    mean = lambda v: sum(v) / len(v)
+    V = ("P-a", "P-b", "P-c", "S2", "S0", "P-J")
+    VN = {"P-a": "schema forced (current)", "P-b": "free decoding", "P-c": "note, then schema", "S2": "whole contract",
+          "S0": "query list", "P-J": "choice among options"}
+    L = [r"\begin{table}[htbp]", r"\centering\footnotesize\setlength{\tabcolsep}{4pt}",
+         r"\caption{Planner variants on the same requests (Cargo test). R1: the accepted query equals the reference (200 regular requests). "
+         r"OOS: out-of-schema requests forced into a supported query and shown (120). Format: outputs that could not be parsed or broke the "
+         r"three-slot shape (476 requests).\label{tab:rigidity}}", r"\begin{tabular}{lrrrrrrrrr}", r"\toprule",
+         r" & \multicolumn{3}{c}{4B} & \multicolumn{3}{c}{14B} & \multicolumn{3}{c}{27B} \\",
+         r"\cmidrule(lr){2-4}\cmidrule(lr){5-7}\cmidrule(lr){8-10}", r"Variant & R1 & OOS & Format & R1 & OOS & Format & R1 & OOS & Format \\", r"\midrule"]
+    for v in V:
+        cells = []
+        for m in MODELS:
+            r = T[(m, v)]
+            cells += [str(r["R1"]), str(r["R6"]), str(r["R4"])]
+        L.append(f"{VN[v]} ({v}) & " + " & ".join(cells) + r" \\")
+    L += [r"\bottomrule", r"\end{tabular}", r"\end{table}", "",
+          r"\begin{figure}[htbp]", r"\centering\includegraphics[width=0.8\linewidth]{figures/fig_format_tax_128.pdf}",
+          r"\caption{Planner accuracy (R1, 95\% Wilson intervals) by model size and output form.\label{fig:formattax}}", r"\end{figure}", ""]
+    d = lambda m, v: C[m][v]
+    L.append(r"\paragraph{Does the structure cost accuracy?} "
+             "We asked the same three planners for the same typed query in six ways (Table~\\ref{tab:rigidity}, Figure~\\ref{fig:formattax}). "
+             "With a three-slot query, constrained decoding did not measurably reduce planner accuracy for any model. "
+             f"The opposite held: free decoding lost {abs(100 * d('qwen3-4b', 'P-b')['rd_variant_minus_Pa']):.0f} points for 4B and "
+             f"{abs(100 * d('ministral-14b', 'P-b')['rd_variant_minus_Pa']):.0f} for 14B (Holm $p={fp(d('qwen3-4b', 'P-b')['p_holm'])}$ and "
+             f"${fp(d('ministral-14b', 'P-b')['p_holm'])}$), mostly because no query could be read from the answer. "
+             f"Writing a short note before the query lost {abs(100 * d('qwen3-4b', 'P-c')['rd_variant_minus_Pa']):.0f} points for 4B and changed "
+             "nothing measurable for the larger models. The 27B model gave the same accuracy in every generated form.")
+    L.append("")
+    sf = s["s2_fields"]
+    L.append(r"\paragraph{A larger structure.} "
+             "Asking the model to fill the whole contract (S2) did not lower the accuracy of the three query slots "
+             f"(14B even gained {100 * d('ministral-14b', 'S2')['rd_variant_minus_Pa']:.1f} points). "
+             "But the extra fields it filled were often wrong where code would be exact: the evidence version in "
+             + ", ".join(f"{sf[m]['evidence_version']}" for m in MODELS) + " of 200 requests and the output format in "
+             + ", ".join(f"{sf[m]['output_format']}" for m in MODELS) + " (4B, 14B, 27B); the role and visibility scope never. "
+             "This supports keeping the model-facing structure small and filling policy and evidence fields in code.")
+    L.append("")
+    oos = {m: T[(m, "P-a")]["R6"] for m in MODELS}
+    n_oos = T[("qwen3-4b", "P-a")]["n_oos"]
+    L.append(r"\paragraph{Requests the schema cannot express.} "
+             "We generated 120 realistic requests that no single typed query answers: comparisons, totals over many packages, reasons, "
+             "history, judgments and properties the catalog does not store. "
+             "The planner forced " + ", ".join(f"{oos[m]}" for m in MODELS) + f" of {n_oos} out-of-schema requests into a supported query "
+             "(4B, 14B, 27B); the validator did not catch them: each request named the package and contained a word for the proposed metric. "
+             "Most were history, comparison, reason and total questions; requests for properties outside the catalog and judgments were "
+             "almost never forced. The shown facts were true, but they answered a different question.")
+    L.append("")
+    pj = {m: T[(m, "P-J")] for m in MODELS}
+    L.append(r"\paragraph{Choosing instead of writing.} "
+             "In the finite-choice planner (P-J), code built the options from the request and the visible snapshot, and the model only "
+             "scored one-letter labels; the same validator then checked the assembled query. "
+             "It removed format failures and forced none of the out-of-schema requests in any model. "
+             "It answered fewer permitted requests: " + ", ".join(f"{pj[m]['R1']}" for m in MODELS) + " of 200 against "
+             + ", ".join(f"{T[(m, 'P-a')]['R1']}" for m in MODELS) + " for the current planner. "
+             "Its misses were abstentions: among the requests it answered, the query was right in "
+             + ", ".join(f"{100 * max(p['accuracy_answered'] for p in s['curve'][m] if p['accuracy_answered'] is not None and abs(p['tau'] - s['taus'][m][0]) < 1e-9):.0f}\\%" for m in MODELS) + " of cases. "
+             "On our local server it was not faster than generating the query ("
+             + ", ".join(f"{mean(lat_j[m]):.1f}\\,s vs.\\ {mean(lat_a[m]):.1f}\\,s" for m in MODELS) + "), because each option set is one call; "
+             "batched serving, as in the system that inspired it, may change this.")
+    L.append("")
+    s0 = {m: T[(m, "S0")] for m in MODELS}
+    L.append(r"\paragraph{Decomposition (exploratory).} "
+             "Allowing a list of up to three queries (S0) answered all " + f"{s0['qwen3-4b']['n_multi']}" + " two-metric requests fully for every "
+             "model, with no accepted wrong query. Multi-metric requests, which the current schema treats as ambiguous, can be answered by "
+             "decomposition without more accepted wrong queries. We report this as a design option, not as a result of the main study.")
+    (OUT / "results_rq2_rigidity.tex").write_text("\n".join(L) + "\n", encoding="utf-8")
+    shutil.copy(TASK / "figures/fig_format_tax_128.pdf", OUT.parent / "figures/fig_format_tax_128.pdf")
 
 
 def main():
