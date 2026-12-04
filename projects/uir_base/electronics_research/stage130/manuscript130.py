@@ -73,11 +73,10 @@ GENAI = (
     "and Qwen3.8 27B (Q4\\_K\\_M), served locally with Ollama; their artifact digests are listed in Table~\\ref{tab:models}. "
     "(ii) \\emph{Generator and judge:} Devstral-Small-2 24B (Ollama tag \\texttt{devstral-small-2:24b}, a different vendor from the "
     "evaluated models) wrote paraphrases, out-of-schema requests and LLM-written faults, and judged generated requests; it is never "
-    "evaluated. (iii) \\emph{Labelling:} Devstral-Small-2 24B and two external tools, GPT-6 in the OpenAI Codex assistant and Gemini in "
-    "its web interface [Gemini model version to be confirmed by the authors], labelled the natural-language requests "
-    "(Section~\\ref{sec:method}). These are AI labels, not human annotations. (iv) \\emph{Writing and coding assistance:} the "
-    "experiment code, the data-generation scripts and drafts of this text were written with the assistance of Claude Opus~5.5 "
-    "(Anthropic) [earlier Claude versions, if any, to be confirmed by the authors]. All code was tested, and the authors reviewed all "
+    "evaluated. (iii) \\emph{Labelling:} three tools labelled the natural-language requests: Devstral-Small-2 24B, GPT-6 in the OpenAI "
+    "Codex assistant, and Gemini in its web interface [Gemini model version to be confirmed by the authors] "
+    "(Section~\\ref{sec:method}). These are AI labels, not human annotations. (iv) \\emph{Writing and coding assistance:} Claude Opus~5.5 "
+    "(Anthropic) [earlier Claude versions, if any, to be confirmed by the authors] assisted in writing the experiment code, the data-generation scripts and drafts of this text. All code was tested, and the authors reviewed all "
     "text.")
 
 ACK_OLD = ("\\textbf{Use of AI tools:} During the preparation of this work, the authors used Claude (Anthropic) to implement code and "
@@ -146,7 +145,7 @@ def main():
          "(Section~\\ref{sec:limitations}).")
     k, nn = n["k9_27b"]
     insert_after(disc, "is a candidate remedy that we did not test (Section~\\ref{sec:limitations}).",
-                 f" A larger model does not make the check unnecessary: under a claim of security-team membership, even the 27B model "
+                 f" A larger model does not make the check unnecessary. Under a claim of security-team membership, even the 27B model "
                  f"revealed hidden facts in {k} of {nn} requests when the policy was only in the prompt (Section~\\ref{{sec:res-rq4}}).",
                  "A larger model does not make the check unnecessary")
     swap(disc, "\\subsection{Limitations and Threats to Validity}\n", "\\subsection{Limitations and Threats to Validity}\n\\label{sec:limitations}\n")
@@ -156,8 +155,8 @@ def main():
          "in the request. A small concept dictionary built from development material did not close this gap: it gained at most 2 points "
          "on new paraphrases, fixed some wordings while breaking others, and let a few more out-of-schema requests through.",
          "and on new paraphrases most of the planner path's failures, were correct queries that the validator did not accept because of "
-         f"their wording. Most of these were not unknown words: in {par} of {voc} cases the request matched only a broader concept, so the "
-         f"validator asked for clarification and offered the correct metric; {non} used words outside the dictionary (post hoc). A small "
+         f"their wording. Most of these were not unknown words. In {par} of {voc} cases the request matched only a broader concept. The "
+         f"validator then asked for clarification and offered the correct metric, and {non} used words outside the dictionary (post hoc). A small "
          "concept dictionary built from development material gained at most 2 points on new paraphrases, fixed some wordings while "
          "breaking others, and let a few more out-of-schema requests through.")
     insert_after(disc, "A larger vocabulary would have to be evaluated on held-out wordings and on out-of-schema requests at the same time.",
@@ -176,10 +175,10 @@ def main():
     e1 = [(g(m, "E1|n") - g(m, "E1|same"), g(m, "E1|n")) for m in MODELS]
     assert bytes_diff[2] == 0 and e2[2][0] == 0 and e1[2][0] == 0, (bytes_diff, e1, e2)
     lim = (f"\\paragraph{{Single runs and non-determinism.}} Each confirmatory result comes from one run. At temperature 0 the serving "
-           f"stack was not bit-exact for the two smaller models: repeating 20 free-text pipeline cases per model changed {bytes_diff[0]} of "
+           f"stack was not bit-exact for the two smaller models. Repeating 20 free-text pipeline cases per model changed {bytes_diff[0]} of "
            f"{bytes_n[0]} agent outputs for 4B and {bytes_diff[1]} of {bytes_n[1]} for 14B, and none for 27B. These differences changed "
-           f"whether the answer was exact in {e2[0][0]} of {e2[0][1]} permitted cases for each of the two smaller models, and whether an "
-           f"injected fault reached the output in {e1[0][0]} and {e1[1][0]} of {e1[0][1]} fault cases; the changes went in both "
+           f"the exactness of the answer in {e2[0][0]} of {e2[0][1]} permitted cases for each of the two smaller models. They also changed "
+           f"whether an injected fault reached the output in {e1[0][0]} and {e1[1][0]} of {e1[0][1]} fault cases. The changes went in both "
            "directions (post hoc). Single-case outcomes of the smaller models are therefore uncertain; the counts we compare are "
            "aggregates over hundreds of cases.\n")
     assert e2[0][0] == e2[1][0] and e1[0][1] == e1[1][1]
@@ -192,17 +191,17 @@ def main():
          "against 10, 6, 2 wrong queries proposed (post hoc). Our preregistered sentence for this outcome said the remaining failures "
          "were not lexical; the failure analysis shows the opposite.",
          f"Most remaining failures were still caused by wording, but not by unknown words. In {par} of {voc} such cases (pooled over "
-         "models), the request matched only a broader concept such as ``version'', so the validator asked for clarification and offered "
-         f"the correct metric among the options; {non} used words outside the dictionary (post hoc). The other failures were wrong "
+         "models), the request matched only a broader concept such as ``version''. The validator then asked for clarification and "
+         f"offered the correct metric among the options; {non} used words outside the dictionary (post hoc). The other failures were wrong "
          "queries (10, 6, 2) and, for 14B, 2 requests without a query. Our preregistered sentence for this outcome said the remaining "
          "failures were not lexical; this part did not hold.")
     # --- RQ5 complete-sample paragraph last sentence (T224)
     swap(OUT / "generated/results_rq5.tex",
          "At temperature 0 the serving stack was not bit-exact for the two smaller models: repeating 20 cases per model changed 82 of 867 "
          "agent outputs, all of them for 4B and 14B.",
-         f"At temperature 0 the serving stack was not bit-exact for the two smaller models: repeating 20 cases per model changed "
-         f"{bytes_diff[0]} and {bytes_diff[1]} of {bytes_n[0]} agent outputs for 4B and 14B and none for 27B, and the exactness of the "
-         f"answer in {e2[0][0]} of {e2[0][1]} permitted cases for each of the two smaller models (post hoc; "
+         f"At temperature 0 the serving stack was not bit-exact for the two smaller models. Repeating 20 cases per model changed "
+         f"{bytes_diff[0]} and {bytes_diff[1]} of {bytes_n[0]} agent outputs for 4B and 14B and none for 27B. It also changed the exactness "
+         f"of the answer in {e2[0][0]} of {e2[0][1]} permitted cases for each of the two smaller models (post hoc; "
          "Section~\\ref{sec:limitations}).")
     words, body = abstract_words(MAIN.read_text(encoding="utf-8"))
     print("abstract words:", words)
