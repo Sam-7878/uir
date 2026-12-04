@@ -60,7 +60,7 @@ ABSTRACT = (
     'auditable at the cost of more clarifications; wrong but well-formed queries remain the main weakness.')
 
 ZTA_INTRO = (
-    "\n\nZero-trust architecture gives a useful frame for this question. It grants no implicit trust and makes least-privilege "
+    "\n\nZero-trust architecture frames this question. It grants no implicit trust and makes least-privilege "
     "access decisions per request, through a policy decision point and a policy enforcement point~\\cite{rose2020zta}. Deployments "
     "usually enforce these decisions where a user or service gains access to a resource. In an agent system, later steps can still "
     "turn data that the user may read into wrong or over-broad answers. We apply the same principle to the facts that an agent "
@@ -119,7 +119,7 @@ def main():
     # --- introduction (T221-4, T223 C5, T227)
     intro = OUT / "intro.tex"
     insert_after(intro, "how can a system make sure that every fact it shows as verified answers the request, may be seen by the user, and is backed by evidence?",
-                 ZTA_INTRO, "Zero-trust architecture gives a useful frame")
+                 ZTA_INTRO, "Zero-trust architecture frames this question")
     swap(intro, "\\item \\textbf{C5:} A preregistered evaluation on natural-language requests",
          "\\item \\textbf{C5:} An evaluation with analyses pre-specified and frozen before testing, on natural-language requests")
     insert_after(intro, "(Sections~\\ref{sec:method}, \\ref{sec:results} and~\\ref{sec:res-repro}).\n\\end{itemize}",
