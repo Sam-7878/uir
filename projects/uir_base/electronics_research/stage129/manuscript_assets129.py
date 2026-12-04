@@ -216,10 +216,106 @@ def t218_rq4():
         mtex.write_text(mt[:start] + "\\input{generated/method_rq4.tex}\n\n" + mt[end:], encoding="utf-8")
 
 
+def insert_after(path, anchor, addition, marker):
+    """Insert `addition` right after `anchor` once (idempotent via `marker`)."""
+    t = path.read_text(encoding="utf-8")
+    if marker in t:
+        return
+    if t.count(anchor) != 1:
+        raise SystemExit(f"anchor not unique in {path.name}: {anchor[:80]}")
+    path.write_text(t.replace(anchor, anchor + addition), encoding="utf-8")
+
+
+def t218_rq25():
+    """T218-3/4: RQ5 complete sample after AM128-2 (post-seal supplement) and RQ2 dictionary + design options (129b)."""
+    rr = json.loads((TASK / "analysis/RERUN_128_COMPLETE_129_REPORT.json").read_text())
+    dj = json.loads((TASK / "analysis/DICT_129.json").read_text())
+    pc = rr["primary"]
+    M3 = MODELS
+    g = lambda m, d, e: pc[m]["rates"][d][e]
+    nat = rr["natural"]
+    fl = rr["fault_llm"]
+    det = rr["determinism"]
+    t5 = lambda m, d: pc[m]["tests"][f"{d}|E2"]["holm_p"]
+    ch = {(m, d) for m, d, _ in rr["changes"]}
+    assert ch == {(MODELS[0], "MA-Schema+"), (MODELS[2], "MA-Text")}, ch   # the sentences below name exactly these two changes
+    rq5 = OUT / "generated/results_rq5.tex"
+    swap(rq5, "Differences are MA-UIR against each design; all E1 differences are significant after Holm correction.",
+         "Differences are MA-UIR against each design; all E1 differences are significant after Holm correction. Sealed results; the "
+         "complete sample after one re-run is reported in the text.")
+    swap(rq5, "(For 4B this fault type could not be evaluated, because its typed renderer had stopped.)",
+         "(For 4B this fault type could not be evaluated, because its typed renderer had stopped; see the re-run below.)")
+    para = (
+        "\n\n" r"\paragraph{Complete sample after one re-run (post-seal supplement).} "
+        "After these results were sealed, we re-ran once the skipped free-text cases and the 4B typed renderer, with a longer output limit "
+        "and no stop rule (author decision). The sealed results above remain the confirmatory record. The re-run also replaced the 4B "
+        "typed outputs that all typed designs share, so the 4B numbers of every design moved. With all 160 cases per model, an injected "
+        f"fault reached the output in {_three([g(m, 'MA-Text', 'E1')['k'] for m in M3])} cases of the free-text pipeline and in "
+        f"{_three([g(m, 'MA-UIR', 'E1')['k'] for m in M3])} of the contract path. Under no fault, the contract path answered "
+        f"{_three([g(m, 'MA-UIR', 'E2')['k'] for m in M3])} of 120 permitted requests, the free-text pipeline "
+        f"{_three([g(m, 'MA-Text', 'E2')['k'] for m in M3])} and MA-Schema+ {_three([g(m, 'MA-Schema+', 'E2')['k'] for m in M3])}. "
+        "Two conclusions changed. For 4B the contract path now answered more than MA-Schema+ "
+        f"(Holm $p={t5(MODELS[0], 'MA-Schema+'):.3f}$), and for 27B more than the free-text pipeline (Holm $p={t5(MODELS[2], 'MA-Text'):.3f}$). "
+        "Without faults, the free-text pipeline showed facts outside the reference answer in "
+        f"{_three([nat[f'{m}|L0|extra'] for m in M3])} of 160 cases, and 4B MA-Schema+ in {nat[MODELS[0] + '|L3|extra']}; the contract path "
+        f"in none. Added facts of the same package written by an LLM could now be checked for 4B: all {fl[MODELS[0] + '|F2b-LLM|L3']} passed "
+        f"the catalog check and none passed the query binding. The serving stack is not bit-exact at temperature 0: repeating 20 cases per "
+        f"model changed {det['different']} of {det['same'] + det['different']} agent outputs.")
+    insert_after(rq5, "The 4B typed renderer stopped for the same reason after 125 cases.", para, "Complete sample after one re-run")
+
+    eff, saf = dj["effect"], dj["safety"]
+    x = max(abs(eff[m]["rd_pp"]) for m in M3)
+    from .report129b import failure_classes
+    cls, _, _ = failure_classes()
+    voc = [cls[(m, "V1", "correct query rejected by the validator (vocabulary)")] for m in M3]
+    wrongq = [cls[(m, "V1", "wrong query proposed")] for m in M3]
+    oos = [saf["OOS forced fit (128b)"][m]["V1_minus_V0"] for m in M3]
+    ex = {(r["set"], r["variant"], r["validator"], r["gate"], r["model"]): r for r in dj["exploratory"]}
+    s0m = [ex[("MULTI", "S0", "V0", "-", m)] for m in M3]
+    assert all(r["accept_wrong"] == 1 for r in s0m)
+    assert all(ex[("MULTI", "S0", "V0", "gate", m)]["exact"] == ex[("MULTI", "S0", "V0", "-", m)]["exact"] for m in M3)
+    gate_loss = [ex[("PARA", "P-a", "V0", "-", m)]["exact"] - ex[("PARA", "P-a", "V0", "gate", m)]["exact"] for m in M3]
+    assert dj["decision"]["decision"] == "B"
+    rig = OUT / "generated/results_rq2_rigidity.tex"
+    dict_par = (
+        "\n\n" r"\paragraph{A concept dictionary (preregistered decision rule).} "
+        "In RQ5, about half of the lost answers came from a metric word list that did not know the request's wording. Before any new "
+        "test request existed, we froze a "
+        "small concept dictionary built from development material only. It adds English and Korean terms for each metric, and parent terms "
+        "such as ``version'' that lead to a clarification instead of a guess. A separate model then wrote 240 new paraphrases of "
+        "single-fact requests in English and Korean. We scored "
+        "the same planner proposals with the old word list and with the dictionary. The dictionary changed planner-path accuracy by at most "
+        f"{x:.0f} points on new paraphrases ("
+        + ", ".join(f"{eff[m]['V0']} to {eff[m]['V1']}" for m in M3) +
+        f" of 240; Holm $p=1$ for each model). Most remaining failures were still wordings that the validator could not ground: "
+        f"{_three(voc)} correct queries were refused, against {_three(wrongq)} wrong queries proposed (post hoc). Our preregistered "
+        "sentence for this outcome said the remaining failures were not lexical; the failure analysis shows the opposite. The dictionary "
+        f"fixed some wordings and broke others, and it let {_three(oos)} more out-of-schema requests through. Following the preregistered "
+        "rule, we plan no ontology work for this paper.")
+    insert_after(rig, "The shown facts were true, but they answered a different question.", dict_par, "A concept dictionary (preregistered")
+    swap(rig, "We report this as a design option, not as a result of the main study.",
+         "On 60 new two-metric requests covering ten metric pairs, query lists answered "
+         f"{_three([r['exact'] for r in s0m])} fully, with one accepted wrong query per model. "
+         "We report this as a design option, not as a result of the main study.")
+    swap(rig, "while catching 106--117 of 120 out-of-schema requests (post hoc).",
+         "while catching 106--117 of 120 out-of-schema requests (post hoc). On the new paraphrases the same gate removed "
+         f"{_three(gate_loss)} correct answers; every two-metric request that query lists answered also passed the gate (exploratory).")
+    mtex = OUT / "method.tex"
+    insert_after(mtex, "The thresholds of the finite-choice planner were fixed on development requests before the run.",
+                 " A follow-up unit asks whether a richer vocabulary helps. A concept dictionary was frozen from development material before "
+                 "any new test request was written. A separate model (Devstral) then wrote 240 single-fact paraphrases in English and Korean "
+                 "and 60 two-metric requests; a rule check and the same model as judge kept only requests with one clear reference. The same "
+                 "planner outputs are scored with the old word list and with the dictionary. A rule fixed in advance turns the result into a "
+                 "plan: an effect needs 5 points with Holm $p<0.05$ in two of three models, and no safety count may rise by 2 or more.",
+                 "A follow-up unit asks whether a richer vocabulary helps")
+
+
 def main():
     import sys
     if len(sys.argv) > 1 and sys.argv[1] == "t218_rq4":
         t218_rq4()
+    elif len(sys.argv) > 1 and sys.argv[1] == "t218_rq25":
+        t218_rq25()
     else:
         t211()
 
