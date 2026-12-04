@@ -259,8 +259,9 @@ def t218_rq25():
         "Without faults, the free-text pipeline showed facts outside the reference answer in "
         f"{_three([nat[f'{m}|L0|extra'] for m in M3])} of 160 cases, and 4B MA-Schema+ in {nat[MODELS[0] + '|L3|extra']}; the contract path "
         f"in none. Added facts of the same package written by an LLM could now be checked for 4B: all {fl[MODELS[0] + '|F2b-LLM|L3']} passed "
-        f"the catalog check and none passed the query binding. The serving stack is not bit-exact at temperature 0: repeating 20 cases per "
-        f"model changed {det['different']} of {det['same'] + det['different']} agent outputs.")
+        f"the catalog check and none passed the query binding. At temperature 0 the serving stack was not bit-exact for the two smaller "
+        f"models: repeating 20 cases per model changed {det['different']} of {det['same'] + det['different']} agent outputs, all of them "
+        "for 4B and 14B.")
     insert_after(rq5, "The 4B typed renderer stopped for the same reason after 125 cases.", para, "Complete sample after one re-run")
 
     eff, saf = dj["effect"], dj["safety"]

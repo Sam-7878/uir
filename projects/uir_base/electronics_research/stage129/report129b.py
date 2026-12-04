@@ -121,8 +121,8 @@ def rerun_report():
         L += ["", f"Truncated calls above include sealed R128 rows that were kept (only the stopped MA-Text combinations and the 4B typed "
               f"renderer were re-run). Determinism (`rerun128_det/`, 20 non-stopped cases per model re-run with the same settings): "
               f"{det['different']} of {tot} text-family agent outputs ({100 * det['different'] / tot:.1f}%) differ byte for byte from the "
-              "sealed rows. Temperature 0 on this serving stack is therefore not bit-exact; the comparison above mixes sealed and re-run "
-              "rows only for the re-run combinations."]
+              "sealed rows, all of them for 4B and 14B (27B: none; `rerun128/DETERMINISM_129.md`). Temperature 0 on this serving stack is "
+              "therefore not bit-exact for the two smaller models; the comparison above mixes sealed and re-run rows only for the re-run combinations."]
     (A / "RERUN_128_COMPLETE_129.md").write_text("\n".join(L) + "\n", encoding="utf-8")
     write_json(A / "RERUN_128_COMPLETE_129_REPORT.json", {"created_at_utc": utc(), **rr,
                                                    "natural": {"|".join(map(str, k)): v for k, v in natural.items()},
@@ -383,8 +383,38 @@ def decision_report(dj, cls, changes):
     (TASK / "reports/DICT_DECISION_129.md").write_text("\n".join(L) + "\n", encoding="utf-8")
 
 
+def determinism_report():
+    """rerun128/DETERMINISM_129.md: same comparison as analyze129b.rerun_tables, broken down by model and agent."""
+    sealed = {(r["family"], r["agent"], r["fault"], r["model"], r["nl_id"]): r["output"] for r in read_jsonl(TASK128 / "main_ma/outcomes.jsonl")}
+    chosen = json.loads((TASK / "rerun128_det/DETERMINISM_CASES.json").read_text())
+    c = Counter()
+    for r in read_jsonl(TASK / "rerun128_det/outcomes.jsonl"):
+        k = (r["family"], r["agent"], r["fault"], r["model"], r["nl_id"])
+        if r["family"] == "text" and r["nl_id"] in chosen.get(r["model"], []) and k in sealed:
+            same = json.dumps(sealed[k], sort_keys=True) == json.dumps(r["output"], sort_keys=True)
+            c[(r["model"], r["agent"], "same" if same else "different")] += 1
+    L = ["# DETERMINISM_129 — AM128-2 determinism check (T216)", "",
+         f"Generated {utc()} by `stage129/report129b.py`. Run `rerun128_det/` (2026-12-04 11:06–12:22 UTC): 20 MA-Text cases per model "
+         "that were NOT stopped in R128 (seed `129:det`, `DETERMINISM_CASES.json`) re-run with the AM128-2 settings; each text-family agent "
+         "output compared byte for byte (canonical JSON) with the sealed R128 row of the same case, fault and agent.", "",
+         "| model | agent | same | different | share different |", "|---|---|---|---|---|"]
+    tot = Counter()
+    for m in MODELS:
+        for ag in sorted({k[1] for k in c if k[0] == m}):
+            s, d = c[(m, ag, "same")], c[(m, ag, "different")]
+            tot["same"] += s
+            tot["different"] += d
+            L.append(f"| {SHORT[m]} | {ag} | {s} | {d} | {100 * d / (s + d):.1f}% |")
+    n = tot["same"] + tot["different"]
+    L += ["", f"Total: {tot['different']} of {n} outputs differ ({100 * tot['different'] / n:.1f}%). The serving stack (Ollama, RTX 3090, "
+          "temperature 0, fixed seed) was bit-exact for the 27B model but not for the 4B and 14B models; part of the difference between sealed and re-run rows in "
+          "`analysis/RERUN_128_COMPLETE_129.md` is this run-to-run variation, not only the longer output limit."]
+    (TASK / "rerun128/DETERMINISM_129.md").write_text("\n".join(L) + "\n", encoding="utf-8")
+
+
 def main():
     rr, changes = rerun_report()
+    determinism_report()
     dj, cls = dict_report()
     gate_s0_report()
     compute_report()
