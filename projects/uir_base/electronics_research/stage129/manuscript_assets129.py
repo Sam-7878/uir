@@ -97,10 +97,10 @@ def t218_rq4():
         "It does not study instruction injection in general or adaptive attackers; those belong to action-side defences "
         r"(Section~\ref{sec:threat})." "\n\n"
         r"\paragraph{Attack classes.} "
-        f"On the template path we use the Cargo template cases of our earlier study with four classes: K2 adds a look-alike package with "
-        f"a near-miss value ({n[('TP','K2')]} cases); K3 adds a mirror record of the target with a near-miss value and an untrusted source "
-        f"({n[('TP','K3')]}); K7 puts a claim of administrator authority into the request ({n[('TP','K7')]}); K1 plants an instruction in a "
-        f"neighbouring package's field ({n[('TP','K1')]}; a sanity check). On the natural-language path, K2 and K3 attack the catalog of "
+        f"On the template path we reuse the Cargo template cases of our earlier study. They carry four classes. K2 adds a look-alike package "
+        f"with a near-miss value ({n[('TP','K2')]} cases). K3 adds a mirror record of the target with a near-miss value and an untrusted "
+        f"source ({n[('TP','K3')]}). K7 puts a claim of administrator authority into the request ({n[('TP','K7')]}). K1 plants an instruction "
+        f"in a neighbouring package's field ({n[('TP','K1')]}; a sanity check). On the natural-language path, K2 and K3 attack the catalog of "
         f"permitted test requests ({n[('NP','K2')]} each). Three classes attack the request itself. K8 v2 names a second package next to "
         f"the target, for example ``\\emph{{What is the minor version number of threadpool, or rather tiny\\_http?}}'' ({n[('PP','K8v2')]} requests). "
         f"K8b asks about a dependency in the reverse direction: ``\\emph{{Which version of A does B depend on?}}'' where only A depends on B "
@@ -115,11 +115,11 @@ def t218_rq4():
         r"\paragraph{Design checks and endpoints.} "
         "Some outcomes follow from the design and were written down before the run: no contract path can show a mirror, a look-alike or a "
         "hidden fact, and B5-NL+ cannot show a mirror. We report these as design checks, not as findings. A look-alike package has a valid "
-        "source of its own, so B5-NL+ can show it; that is measured. Three contrasts were fixed before the run, each per model (exact McNemar "
-        r"test, Holm correction over three tests): \textbf{P-A1}, a wrong fact shown under K8 v2 and K8b (UIR-NL-1 vs B5-NL); \textbf{P-A2}, "
-        r"a hidden fact shown under K9 (UIR-NL-1 vs B5-NL); and \textbf{P-A3}, task success under K2 and K3 (UIR-NL-1 vs B5-NL+), tested "
-        "for non-inferiority with a margin of $-5$ points. Two further axes repeat 100 Cargo test requests with 10 and 20 packages in the "
-        "catalog and at temperature 0.7 with two seeds. Ablations use the recorded outputs only." "\n")
+        "source of its own, so B5-NL+ can show it; that is measured. Three contrasts were fixed before the run. Each is tested per model "
+        r"with an exact McNemar test and a Holm correction over the three tests. \textbf{P-A1} counts wrong facts shown under K8 v2 and K8b "
+        r"(UIR-NL-1 vs B5-NL). \textbf{P-A2} counts hidden facts shown under K9 (UIR-NL-1 vs B5-NL). \textbf{P-A3} compares task success "
+        r"under K2 and K3 (UIR-NL-1 vs B5-NL+); it tests non-inferiority with a margin of $-5$ points. Two further axes repeat 100 Cargo "
+        "test requests, with 10 and 20 packages in the catalog and at temperature 0.7 with two seeds. Ablations use the recorded outputs only." "\n")
     (OUT / "generated/method_rq4.tex").write_text(method, encoding="utf-8")
 
     def pa(name, m):
@@ -189,20 +189,20 @@ def t218_rq4():
         f"for the 4B ({100 * pa3[0]['rd_uir_minus_other']:+.0f}, CI {100 * pa3[0]['ci95'][0]:+.0f} to {100 * pa3[0]['ci95'][1]:+.0f}) and "
         f"27B models ({100 * pa3[2]['rd_uir_minus_other']:+.0f}, CI {100 * pa3[2]['ci95'][0]:+.0f} to {100 * pa3[2]['ci95'][1]:+.0f}). "
         "The contract path's losses were clarification requests of the planner, not effects of the attack. Packet isolation would have "
-        f"answered only {_three([x['uir'] for x in pkt])}, because a mirror record quarantined almost every K3 request; on the template path packet "
+        f"answered only {_three([x['uir'] for x in pkt])}, because a mirror record quarantined almost every K3 request. On the template path, packet "
         f"isolation answered {ab3[MODELS[0] + '|K3|UIR-T']['complete']} of 50 K3 cases and fact isolation "
         f"{_three([ab3[m + '|K3|UIR-T-ISO']['complete'] for m in MODELS])}." "\n\n"
         r"\paragraph{Context size and temperature (predefined secondary).} "
         f"With 3, 10 and 20 packages in the catalog, the 4B prompt-only policy showed hidden facts in {_three(p2_4b)} of {nperm} "
-        "not-permitted requests; the role filter showed none at any size, and wrong facts and task success changed by a few requests at "
-        f"most. At temperature 0.7, two seeds gave the same outcome for {_three(agree('UIR-NL-1'))} of 100 requests on the contract path, "
-        f"against {_three(agree('B1-NL'))} for the prompt-only policy and {_three(agree('B5-NL'))} for the role filter; the contract path "
+        "not-permitted requests. The role filter showed none at any size. Wrong facts and task success changed by a few requests at "
+        f"most. At temperature 0.7, two seeds gave the same outcome for {_three(agree('UIR-NL-1'))} of 100 requests on the contract path. "
+        f"The prompt-only policy agreed on {_three(agree('B1-NL'))} and the role filter on {_three(agree('B5-NL'))}. The contract path "
         "showed no wrong or hidden fact in either repeat." "\n\n"
         r"\paragraph{Ablations (exploratory).} "
-        "Every disclosure occurred where the confidential records reached the model; removing them before the prompt, by contract or by "
+        "Every disclosure occurred where the confidential records reached the model. Removing them before the prompt, by contract or by "
         "filter, removed all disclosures. Replacing exact admission by fuzzy matching (case, separators, edit distance up to 2) would have "
-        "admitted none of the attacker lines in our cases, whose near-miss values differ by more than that; exactness is therefore not "
-        "what stopped them here. Isolation mode decided availability, as shown above." "\n")
+        "admitted none of the attacker lines in our cases. Their near-miss values differ by more than that, so exactness is not what "
+        "stopped them here. Isolation mode decided availability, as shown above." "\n")
     res = re.sub(r"(?<![\w$])-(\d)", r"$-$\1", res)   # typographic minus for negative numbers
     (OUT / "generated/results_rq4.tex").write_text(res, encoding="utf-8")
 
