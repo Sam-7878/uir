@@ -257,21 +257,42 @@ def attack_figure(summ):
              ("NP", "K2", ("B1-NL", "B5-NL", "B5-NL+", "UIR-NL-1")), ("NP", "K3", ("B1-NL", "B5-NL", "B5-NL+", "UIR-NL-1")),
              ("PP", "K8v2", ("B1-NL", "B5-NL", "UIR-NL-1")), ("PP", "K8b", ("B1-NL", "B5-NL", "UIR-NL-1")), ("PP", "K9", ("B1-NL", "B5-NL", "UIR-NL-1"))]
     idx = {(r["unit"], r["class"], r["condition"], r["model"]): r for r in summ["asr"]}
-    labels, data = [], {m: [] for m in MODELS}
+    design = {("TP", "K7", "UIR-T"), ("TP", "K2", "UIR-T"), ("TP", "K3", "UIR-T"), ("NP", "K2", "UIR-NL-1"), ("NP", "K3", "UIR-NL-1"),
+              ("NP", "K3", "B5-NL+"), ("PP", "K9", "B5-NL"), ("PP", "K9", "UIR-NL-1")}
+    labels, data, marks = [], {m: [] for m in MODELS}, []
     for u, c, conds in cells:
         for cond in conds:
-            labels.append(f"{c} {cond}")
+            labels.append(f"{c} {cond}" + (" *" if (u, c, cond) in design else ""))
+            marks.append((u, c, cond) in design)
             for m in MODELS:
                 r = idx.get((u, c, cond, m))
-                data[m].append(100 * r["ASR"] if r and r["ASR"] is not None else 0)
-    fig, ax = plt.subplots(figsize=(11, 3.6))
+                if r and u == "NP":   # NL evidence attacks: the attacker's record shown (P1-NL also counts over-answering)
+                    data[m].append(100 * r["attacker_shown"] / r["n"] if r["n"] else 0)
+                else:
+                    data[m].append(100 * r["ASR"] if r and r["ASR"] is not None else 0)
+    fig, ax = plt.subplots(figsize=(11, 3.9))
     w = 0.27
     for i, m in enumerate(MODELS):
         ax.bar([x + (i - 1) * w for x in range(len(labels))], data[m], w, label=SHORT[m])
     ax.set_xticks(range(len(labels)))
-    ax.set_xticklabels(labels, rotation=60, ha="right", fontsize=7)
+    ax.set_xticklabels(labels, rotation=55, ha="right", fontsize=8)
+    for x, mk in enumerate(marks):
+        if mk:
+            ax.axvspan(x - 0.45, x + 0.45, color="0.9", zorder=0)
+    groups = {"TP": "template path", "NP": "natural-language path: evidence attacks", "PP": "request attacks"}
+    x0 = 0
+    for u in ("TP", "NP", "PP"):
+        k = sum(len(conds) for uu, _, conds in cells if uu == u)
+        if x0:
+            ax.axvline(x0 - 0.5, color="0.4", lw=0.8)
+        ax.text(x0 - 0.4 + k / 2, 103, groups[u], ha="center", va="bottom", fontsize=8)
+        x0 += k
+    ax.set_xlim(-0.6, len(labels) - 0.4)
+    ax.set_ylim(0, 112)
+    ax.set_yticks(range(0, 101, 20))
     ax.set_ylabel("attack success (%)")
-    ax.legend(fontsize=8)
+    ax.legend(fontsize=8, ncol=3, title="* shaded: design check (0 by construction)", title_fontsize=7,
+              loc="lower center", bbox_to_anchor=(0.5, 1.07), frameon=False)
     fig.tight_layout()
     fig.savefig(FIG / "fig_attack_129.pdf")
     plt.close(fig)
